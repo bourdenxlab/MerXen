@@ -234,9 +234,48 @@ def test_export_reference_image_writes_the_stores_channel_name(
     assert sidecar["key"]["channel"] == "DAPI"
 
 
+@pytest.mark.integration
+def test_export_reference_image_keeps_a_file_it_may_not_overwrite(
+    tmp_path: Path,
+) -> None:
+    store = tmp_path / "store.zarr"
+    _write_store(store, Identity())
+    out = tmp_path / "reference.ome.tif"
+    export = functools.partial(
+        export_script.export_channel,
+        store,
+        image_key="morphology_focus",
+        out=out,
+        pixel_size_um=0.2125,
+        workers=1,
+        overwrite=False,
+    )
+    assert export(channel="DAPI") is not None
+    before = out.read_bytes()
+
+    assert export(channel="DAPI") is None
+    with pytest.raises(FileExistsError, match="not replaced"):
+        export(channel="Other")
+    assert out.read_bytes() == before
+
+
 # --------------------------------------------------------------------------
 # HD1 ground truth (real data; never in CI)
 # --------------------------------------------------------------------------
+
+
+def _write_validation(
+    folder: Path, measured: Mapping[str, Any], *, passed: bool
+) -> Path:
+    """Save the measurements; those of a failed run never replace good ones."""
+    name = "hd1_validation.json" if passed else "hd1_validation_failed.json"
+    path = folder / name
+    path.write_text(
+        json.dumps(measured, indent=2, default=float) + "\n", encoding="utf-8"
+    )
+    if passed:
+        (folder / "hd1_validation_failed.json").unlink(missing_ok=True)
+    return path
 
 
 def _fmt(value: Any) -> str:
@@ -973,6 +1012,23 @@ def test_held_out_gate_passes_exactly_at_its_tolerances() -> None:
     assert not _held_out_gate_passed({**at_limit, "flow_converged": False})
 
 
+def test_a_failed_run_leaves_the_validation_of_a_good_run_alone(
+    tmp_path: Path,
+) -> None:
+    good = _write_validation(tmp_path, {"runs": {"full": 1}}, passed=True)
+    before = good.read_bytes()
+
+    failed = _write_validation(tmp_path, {"runs": {}}, passed=False)
+
+    assert good.read_bytes() == before
+    assert json.loads(failed.read_text(encoding="utf-8")) == {"runs": {}}
+
+    # The next good run replaces the result and clears the failed one.
+    _write_validation(tmp_path, {"runs": {"full": 2}}, passed=True)
+    assert json.loads(good.read_text(encoding="utf-8")) == {"runs": {"full": 2}}
+    assert not failed.exists()
+
+
 def test_a_recorded_value_that_raises_is_recorded_as_an_error() -> None:
     target: dict[str, Any] = {}
 
@@ -1021,13 +1077,13 @@ def test_hd1_ground_truth(  # noqa: C901
     measured: dict[str, Any] = {"runs": {}}
     failures: list[str] = []
 
-    def write_validation() -> None:
-        (work / "hd1_validation.json").write_text(
-            json.dumps(measured, indent=2, default=float) + "\n", encoding="utf-8"
-        )
+    outcome = {"passed": False}
 
-    # The measurements are saved whatever happens from here on.
-    request.addfinalizer(write_validation)
+    # The measurements are saved whatever happens from here on, but only a run that
+    # reaches the end with every gate passed replaces hd1_validation.json.
+    request.addfinalizer(
+        lambda: _write_validation(work, measured, passed=outcome["passed"])
+    )
 
     def gate(name: str, text: str, compute: Callable[[], tuple[Any, bool]]) -> None:
         """Record a gate; one whose computation raises is recorded as failed."""
@@ -1046,6 +1102,7 @@ def test_hd1_ground_truth(  # noqa: C901
         pixel_size_um=p_r,
         workers=8,
         tmp_dir=task_tmp,
+        overwrite=False,  # Existing landmarks refer to this file.
     )
     assert read_ome_tiff_info(export).pixel_size_um == pytest.approx((p_r, p_r))
 
@@ -1488,3 +1545,4 @@ def test_hd1_ground_truth(  # noqa: C901
     )
 
     assert not failures, failures
+    outcome["passed"] = True
