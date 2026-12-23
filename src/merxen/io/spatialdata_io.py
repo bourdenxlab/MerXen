@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 os.environ["MPLCONFIGDIR"] = "./tmp/mpl"
 os.environ["NUMBA_CACHE_DIR"] = "./tmp/numba"
@@ -403,7 +403,8 @@ def recover_interrupted_element_writes(
     element is complete, and the step that was replacing it sees the old state
     and writes again. Leftover ``.merxen-discard-*`` folders (a deletion cut
     off part-way) are deleted. Backups without a journal (left by MerXen
-    versions before the journal) are not touched.
+    versions before the journal) are not touched. A call for the whole store
+    also undoes an interrupted swap (:func:`recover_interrupted_swap`).
 
     Call it with the store's write lock held (:func:`spatialdata_write_lock`
     does) or for the element about to be written, so that no running writer's
@@ -425,6 +426,10 @@ def recover_interrupted_element_writes(
         types: tuple[str, ...] = (_ELEMENT_TYPE_ALIASES[element_type.lower()],)
     else:
         types = _ELEMENT_TYPE_DIRS
+    if element_type is None and element_key is None:
+        # Only for the whole store, which needs the lock: without it, the
+        # folder could belong to a swap that is still running.
+        recover_interrupted_swap(store)
     restored: list[str] = []
     for type_name in types:
         type_dir = store / type_name
@@ -456,6 +461,99 @@ def recover_interrupted_element_writes(
         logger.warning(message)
         log_status(message)
         _rewrite_consolidated_metadata_at(store)
+    return restored
+
+
+SWAP_JOURNAL_NAME: Final = "journal.json"
+
+
+def store_swap_dir(zarr_path: Path | str) -> Path:
+    """Return the hidden folder beside a store that stages a swap of its parts.
+
+    A step that replaces several parts of a store at once (the CCF
+    registration) builds the new parts there and renames them into place. The
+    name is fixed because the store's write lock allows one writer: whoever
+    holds the lock and finds the folder knows that its writer was interrupted.
+
+    Args:
+        zarr_path: The store.
+
+    Returns:
+        ``.<real store name>.merxen-swap`` beside the real store.
+    """
+    store = Path(zarr_path).resolve()
+    return store.with_name(f".{store.name}.merxen-swap")
+
+
+def _read_swap_journal(journal: Path) -> list[tuple[Path, str, bool]]:
+    """Return ``(target in the store, backup name, existed)`` of each part."""
+    try:
+        parts = [
+            (Path(part["target"]), str(part["backup"]), bool(part["existed"]))
+            for part in json.loads(journal.read_text())["parts"]
+        ]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RuntimeError(
+            f"{journal} is unreadable; check the store beside it and delete the "
+            "folder before running again"
+        ) from error
+    for target, backup, _ in parts:
+        if target.is_absolute() or ".." in target.parts or Path(backup).name != backup:
+            raise RuntimeError(f"{journal} names a path outside its store: {target}")
+    return parts
+
+
+def recover_interrupted_swap(zarr_path: Path | str) -> list[str]:
+    """Undo a swap of store parts that an interrupted writer left half done.
+
+    The writer lists each part, its backup and whether the part existed in a
+    journal in :func:`store_swap_dir` before its first rename, and deletes the
+    journal after its last step. With a journal, every part goes back to its
+    old version; without one the store was never changed (or is complete) and
+    only the folder is deleted. An interrupted recovery can be repeated.
+
+    Call it with the store's write lock held (:func:`spatialdata_write_lock`
+    does).
+
+    Args:
+        zarr_path: The store.
+
+    Returns:
+        The parts put back or removed, as paths in the store.
+
+    Raises:
+        RuntimeError: If the journal is damaged; nothing is changed then.
+    """
+    store = Path(zarr_path).resolve()
+    staging = store_swap_dir(store)
+    if not staging.is_dir():
+        return []
+    journal = staging / SWAP_JOURNAL_NAME
+    restored: list[str] = []
+    if journal.is_file() and store.is_dir():
+        for name, backup_name, existed in reversed(_read_swap_journal(journal)):
+            target, backup = store / name, staging / backup_name
+            if existed and not backup.exists():
+                continue  # Not reached by the swap, or put back already.
+            if not target.parent.is_dir():
+                continue  # Its element was deleted since; nothing to repair.
+            if target.exists():
+                os.replace(target, staging / f"discard-{uuid.uuid4().hex}")
+            elif not existed:
+                continue
+            if existed:
+                os.replace(backup, target)
+            restored.append(name.as_posix())
+        _rewrite_consolidated_metadata_at(store)
+        journal.unlink()
+    if restored:
+        message = (
+            f"A writer of {store.name} was interrupted while replacing "
+            f"{', '.join(restored)}; restored the previous version"
+        )
+        logger.warning(message)
+        log_status(message)
+    remove_path(staging)
     return restored
 
 

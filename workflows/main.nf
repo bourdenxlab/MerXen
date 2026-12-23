@@ -13,6 +13,7 @@ include { VIEWER_CACHE } from "./modules/viewer_cache"
 include { MASK_IMAGE_QUANTIFICATION } from "./modules/mask_image_quantification"
 include { REGISTER_IMAGES } from "./modules/register_images"
 include { COMPUTE_CORTICAL_DEPTH } from "./modules/compute_cortical_depth"
+include { REGISTER_CCF } from "./modules/register_ccf"
 include {
     DISTANCE_FROM_OBJECT_ANNOTATE;
     DISTANCE_FROM_OBJECT_COHORT
@@ -1091,7 +1092,8 @@ def corticalDepthConfigForPlatform(
     pairId,
     platform,
     analysisSegmentations,
-    params
+    params,
+    automaticAnnotation = null
 ) {
     def tables = analysisSegmentations.collect { segmentation ->
         def layerKeys = analysisLayerKeys(platform, segmentation)
@@ -1101,7 +1103,7 @@ def corticalDepthConfigForPlatform(
             shape_key: layerKeys.shape_key,
         ] + AnnotationSettings.clusteredTableFields(row, params) // rca-site:H2
     }
-    return [
+    def config = [
         dataset_name: "${pairId}_${platform}",
         platform: platform,
         latest_zarr_path: "latest_input.zarr",
@@ -1139,13 +1141,96 @@ def corticalDepthConfigForPlatform(
         contour_levels: params.cortical_depth_contour_levels,
         write_spatialdata_table: params.cortical_depth_write_spatialdata_table,
     ]
+    // Added only for automatic lines, so the config (and the task hash) of
+    // every other row is unchanged. A failed atlas match writes no lines; the
+    // stage then records that it was skipped.
+    if (automaticAnnotation && !hasManualDepthAnnotation(row, platform)) {
+        config.annotation_path = automaticAnnotation.toString()
+        // The atlas gives both; a hand-drawn file would name another piece.
+        config.wm_boundary_path = null
+        config.ribbon_path = null
+        config.boundary_frame = "native"
+        config.skip_without_annotation = true
+    }
+    return config
+}
+
+// Hand-drawn pia lines always win over the ones of the atlas registration.
+def hasManualDepthAnnotation(row, platform) {
+    return ["annotation", "pial"].any { role ->
+        !isBlankPath(corticalDepthAnnotationPath(row, platform, role))
+    }
+}
+
+// Whether cortical depth had no atlas lines to work with (SKIPPED_FILE of
+// merxen.cortical_depth.pipeline). depthOut is the folder of this run's task,
+// or null for a run without the stage, which then reads the published one.
+def corticalDepthWasSkipped(params, pairId, platform, depthOut) {
+    def folder = depthOut ?: normalizedPath(
+        publishedDatasetPath(
+            params.outdir,
+            pairId,
+            platform,
+            "compute_cortical_depth/compute_cortical_depth_out",
+        )
+    )
+    return java.nio.file.Files.exists(
+        java.nio.file.Paths.get(folder.toString()).resolve("cortical_depth_skipped.json")
+    )
+}
+
+def ccfCorticalAnnotationName() {
+    return "ccf_cortical_annotation.geojson"
+}
+
+def ccfHintsPath(row, platform) {
+    def prefix = platform.toString().toLowerCase()
+    return chooseField(row, ["${prefix}_ccf_hints_json", "ccf_hints_json"])
+}
+
+def ccfOrientation(row, platform, params) {
+    def prefix = platform.toString().toLowerCase()
+    def raw = chooseField(row, ["${prefix}_ccf_orientation", "ccf_orientation"])
+    return (raw ?: params.ccf_orientation ?: "auto").toString().trim().toLowerCase()
+}
+
+def ccfRegistrationConfigForPlatform(
+    row,
+    pairId,
+    platform,
+    labelTableKeys,
+    params
+) {
+    def spec = PlatformSpec.forName(platform)
+    return [
+        dataset_name: "${pairId}_${platform}",
+        platform: platform,
+        latest_zarr_path: "latest_input.zarr",
+        output_dir: "register_ccf_out",
+        reference_dir: optionalNormalizedPathString(params.ccf_reference_dir),
+        label_table_keys: labelTableKeys,
+        original_data_path: optionalNormalizedPathString(
+            chooseField(row, spec.inputDirFields)
+        ),
+        transform_path: optionalNormalizedPathString(
+            chooseField(row, spec.transformPathFields)
+        ),
+        nuclear_channel: params.ccf_nuclear_channel,
+        orientation: ccfOrientation(row, platform, params),
+        hints_path: isBlankPath(ccfHintsPath(row, platform)) ? null : "ccf_hints.json",
+        image_weight: params.ccf_image_weight,
+        annotate_transcripts: params.ccf_annotate_transcripts,
+        flag_artifacts: params.ccf_flag_artifacts,
+        device: params.ccf_device,
+    ]
 }
 
 def distanceFromObjectConfigForPlatform(
     pairId,
     platform,
     segmentations,
-    params
+    params,
+    corticalDepthSkipped = false
 ) {
     def tables = segmentations.collect { segmentation ->
         def layerKeys = analysisLayerKeys(platform, segmentation)
@@ -1155,7 +1240,7 @@ def distanceFromObjectConfigForPlatform(
             shape_key: layerKeys.shape_key,
         ]
     }
-    return [
+    def config = [
         pair_id: pairId,
         dataset_name: "${pairId}_${platform}",
         platform: platform,
@@ -1175,6 +1260,12 @@ def distanceFromObjectConfigForPlatform(
         min_cells_per_pseudobulk: params.distance_from_object_min_cells_per_pseudobulk,
         write_spatialdata_table: params.distance_from_object_write_spatialdata_table,
     ]
+    // Added only after a skipped depth, so the config (and the task hash) of
+    // every other row is unchanged.
+    if (corticalDepthSkipped) {
+        config.cortical_depth_skipped = true
+    }
+    return config
 }
 
 def samplesJsonFromGroupedZarrs(pairId, activePlatforms, platformNames, zarrPaths) {
@@ -1226,6 +1317,10 @@ def normalizeStage(rawValue, paramName) {
         "image_quantification": "mask_image_quantification",
         "quantify_images": "mask_image_quantification",
         "mask_quantification": "mask_image_quantification",
+        "register_ccf": "register_ccf",
+        "ccf": "register_ccf",
+        "ccf_registration": "register_ccf",
+        "atlas_registration": "register_ccf",
         "compute_cortical_depth": "compute_cortical_depth",
         "cortical_depth": "compute_cortical_depth",
         "laplace_depth": "compute_cortical_depth",
@@ -1271,7 +1366,7 @@ def normalizeStage(rawValue, paramName) {
         throw new IllegalArgumentException(
             "Unknown ${paramName} '${raw}'. Valid stages: " +
             "build_spatialdata, segment_nuclei, segment, enrich, register_images, " +
-            "build_viewer_caches, mask_image_quantification, " +
+            "build_viewer_caches, mask_image_quantification, register_ccf, " +
             "compute_cortical_depth, distance_from_object, qc, align, align_qc, " +
             "compare, visualize, spatial_gene_analysis, mecr, " +
             "clustering_squidpy, pciseq, mender, mapmycells, gaston"
@@ -1295,7 +1390,8 @@ def activeStageOrder(
     pciseqEnabled = false,
     segmentationSource = "cellpose_proseg",
     platforms = null,
-    cellposeHitlTrainingEnabled = false
+    cellposeHitlTrainingEnabled = false,
+    ccfRegistrationEnabled = false
 ) {
     def stages = ["build_spatialdata", "segment_nuclei", "segment", "enrich"]
     // Native rows and every ATERA row keep the vendor nuclei: "segment" is
@@ -1335,6 +1431,11 @@ def activeStageOrder(
     stages += ["clustering_squidpy"]
     if (pciseqEnabled) {
         stages += ["pciseq"]
+    }
+    // The atlas registration needs the cell-type labels of clustering, and gives
+    // cortical depth its pia and white-matter lines.
+    if (ccfRegistrationEnabled) {
+        stages += ["register_ccf"]
     }
     // compute_cortical_depth is sequenced AFTER clustering_squidpy so the per-cell
     // cluster annotations exist for its depth violin plots. It is a terminal
@@ -1380,6 +1481,9 @@ def validateStage(
         }
         if (stage in ["align", "align_qc"] && !alignmentEnabled) {
             hint = " Pass --enable_alignment true to use alignment stages."
+        }
+        if (stage == "register_ccf") {
+            hint = " Pass --ccf_registration_enabled true to use the atlas registration."
         }
         if (stage == "compute_cortical_depth") {
             hint = " Pass --cortical_depth_enabled true to use cortical depth."
@@ -1439,6 +1543,9 @@ def currentPairTerminalStage(settings) {
     if (settings.run_compute_cortical_depth) {
         return "compute_cortical_depth"
     }
+    if (settings.run_register_ccf) {
+        return "register_ccf"
+    }
     if (settings.run_clustering_squidpy) {
         return "clustering_squidpy"
     }
@@ -1455,6 +1562,7 @@ def currentPairTerminalExpectedCount(settings, terminalStage) {
     if (terminalStage in [
         "distance_from_object_annotation",
         "compute_cortical_depth",
+        "register_ccf",
     ]) {
         return settings.active_platforms.size()
     }
@@ -1809,6 +1917,48 @@ def distanceFromObjectAnnotationPath(row, platform) {
     ])
 }
 
+def appendCcfRegistrationPreflightChecks(errors, row, settings, params) {
+    if (!settings.run_register_ccf) {
+        return
+    }
+    def label = "REGISTER_CCF ${settings.pair_id}"
+    if (normalizeSpecies(params.species) != "mouse") {
+        errors << "${label}: the Allen CCF is a mouse atlas; set --species mouse"
+    }
+    if (isBlankPath(params.ccf_reference_dir)) {
+        errors << (
+            "${label}: set --ccf_reference_dir to the folder written by " +
+            "'merxen prepare-ccf-reference'"
+        )
+    } else {
+        appendPreflightFileCheck(
+            errors,
+            "${params.ccf_reference_dir}/ccf_reference.json",
+            "${label} prepared CCF reference (merxen prepare-ccf-reference)",
+        )
+    }
+    // A row that starts here may still hold the labels of an earlier map_first run.
+    if (settings.run_clustering_squidpy && AnnotationSettings.isLegacy(settings)) {
+        errors << (
+            "${label}: needs the WMB subclass labels of map_first clustering; this " +
+            "row uses clustering_squidpy_mode legacy"
+        ).toString()
+    }
+    settings.active_platforms.each { platform ->
+        def orientation = ccfOrientation(row, platform, params)
+        if (!(orientation in ["auto", "coronal", "sagittal"])) {
+            errors << (
+                "${label}:${platform} ccf_orientation must be auto, coronal or " +
+                "sagittal, got '${orientation}'"
+            )
+        }
+        def hints = ccfHintsPath(row, platform)
+        if (!isBlankPath(hints)) {
+            appendPreflightFileCheck(errors, hints, "${label}:${platform} CCF hints file")
+        }
+    }
+}
+
 def appendCorticalDepthPreflightChecks(errors, row, settings, _params) {
     if (!settings.run_compute_cortical_depth) {
         return
@@ -1829,6 +1979,36 @@ def appendCorticalDepthPreflightChecks(errors, row, settings, _params) {
                 annotationPath,
                 "${labelPrefix} combined annotation GeoJSON",
             )
+        } else if (settings.ccf_registration_enabled &&
+                   !hasManualDepthAnnotation(row, platform)) {
+            if (!settings.run_register_ccf) {
+                appendPreflightFileCheck(
+                    errors,
+                    publishedCcfPath(
+                        _params, settings.pair_id, platform, "ccf_registration_summary.json"
+                    ),
+                    "${labelPrefix} atlas registration (run register_ccf first)",
+                )
+            }
+            ["wm", "ribbon"].each { role ->
+                if (!isBlankPath(corticalDepthAnnotationPath(row, platform, role))) {
+                    errors << (
+                        "${labelPrefix} has a ${role} file but no pia; give the pia " +
+                        "too, or remove the file to use the atlas lines"
+                    ).toString()
+                }
+            }
+            if (boundaryFrame == "aligned") {
+                ["side", "exclusion"].each { role ->
+                    if (!isBlankPath(corticalDepthAnnotationPath(row, platform, role))) {
+                        errors << (
+                            "${labelPrefix} ${role} file is in the aligned frame, but " +
+                            "the atlas lines are in the native frame; draw it in the " +
+                            "native frame"
+                        ).toString()
+                    }
+                }
+            }
         } else {
             appendPreflightFileCheck(
                 errors,
@@ -2740,6 +2920,12 @@ def appendAteraPreflightChecks(errors, row, settings, params) {
             "${settings.pair_id} or set it to false"
         )
     }
+    if (stageOrder.contains("register_ccf")) {
+        errors.add(
+            "the CCF registration does not support ATERA rows; remove " +
+            "ccf_registration_enabled from row ${settings.pair_id} or set it to false"
+        )
+    }
     if (
         stageOrder.contains("compute_cortical_depth") ||
         stageOrder.contains("distance_from_object")
@@ -3154,6 +3340,7 @@ def runPreflightChecks(row, settings, params) {
     appendClusteringSquidpyPreflightChecks(errors, settings, params)
     appendMapMyCellsPreflightChecks(errors, settings, params)
     appendAlignmentAnnotationPreflightChecks(errors, row, settings, params)
+    appendCcfRegistrationPreflightChecks(errors, row, settings, params)
     appendCorticalDepthPreflightChecks(errors, row, settings, params)
     appendSpatialGeneTranscriptPreflightChecks(errors, row, settings, params)
     appendDistanceFromObjectPreflightChecks(errors, row, settings, params)
@@ -3173,6 +3360,12 @@ def runPreflightChecks(row, settings, params) {
 
 def publishedDatasetPath(outdir, pairId, platform, suffix) {
     return "${outdir}/${pairId}/${platform.toLowerCase()}/${suffix}"
+}
+
+def publishedCcfPath(params, pairId, platform, filename) {
+    return publishedDatasetPath(
+        params.outdir, pairId, platform, "register_ccf/register_ccf_out/${filename}"
+    )
 }
 
 def publishedPairPath(outdir, pairId, suffix) {
@@ -3363,6 +3556,22 @@ def rowSampleSettings(row, params) {
         ),
         true,
         "spatial_gene_analysis_transcript_analysis_enabled for ${pairId}",
+    )
+    def ccfRegistrationEnabled = ateraIgnoresGlobalSwitch(
+        boolOrDefault(
+            rowFieldOrDefault(
+                row,
+                "ccf_registration_enabled",
+                params.ccf_registration_enabled,
+            ),
+            false,
+            "ccf_registration_enabled for ${pairId}",
+        ),
+        ateraRow,
+        row,
+        "ccf_registration_enabled",
+        "CCF registration",
+        settingNotes,
     )
     def corticalDepthEnabled = ateraIgnoresGlobalSwitch(
         boolOrDefault(
@@ -3652,6 +3861,7 @@ def rowSampleSettings(row, params) {
         segmentationSource,
         activePlatforms,
         CellposeHitlSettings.enabled(params),
+        ccfRegistrationEnabled,
     )
     def startStage = normalizeStage(startStageRaw, startParamName)
     def stopStage = normalizeStage(stopStageRaw, stopParamName)
@@ -3690,6 +3900,8 @@ def rowSampleSettings(row, params) {
             stopStage = "distance_from_object"
         } else if (corticalDepthEnabled && stageOrder.contains("compute_cortical_depth")) {
             stopStage = "compute_cortical_depth"
+        } else if (ccfRegistrationEnabled && stageOrder.contains("register_ccf")) {
+            stopStage = "register_ccf"
         } else if (pciseqEnabled) {
             stopStage = "pciseq"
         }
@@ -3724,6 +3936,12 @@ def rowSampleSettings(row, params) {
     )
     def runMaskImageQuantification = stageInRange(
         "mask_image_quantification",
+        startStage,
+        stopStage,
+        stageOrder,
+    )
+    def runRegisterCcf = stageInRange(
+        "register_ccf",
         startStage,
         stopStage,
         stageOrder,
@@ -3904,6 +4122,7 @@ def rowSampleSettings(row, params) {
                 (!runMapMyCells &&
                  !runDistanceFromObject &&
                  !runComputeCorticalDepth &&
+                 !runRegisterCcf &&
                  !runClusteringSquidpy)
             )
         ),
@@ -3917,6 +4136,7 @@ def rowSampleSettings(row, params) {
                 (!runMapMyCells &&
                  !runDistanceFromObject &&
                  !runComputeCorticalDepth &&
+                 !runRegisterCcf &&
                  !runClusteringSquidpy)
             )
         ),
@@ -3925,6 +4145,7 @@ def rowSampleSettings(row, params) {
             runRegisterImages ||
             runBuildViewerCaches ||
             runMaskImageQuantification ||
+            runRegisterCcf ||
             runComputeCorticalDepth ||
             runDistanceFromObject ||
             runQc ||
@@ -3934,7 +4155,14 @@ def rowSampleSettings(row, params) {
         need_analysis_zarrs: needAnalysisZarrs,
         need_alignment_results: needAlignmentResults,
         need_alignment_downstream: needAlignmentDownstream,
-    ]
+    ] + (
+        // Like AnnotationSettings.forRow: no key for a row without the stage,
+        // because VALIDATE_ANALYSIS_LAYER hashes this map. Readers take a
+        // missing key as false.
+        ccfRegistrationEnabled
+            ? [ccf_registration_enabled: true, run_register_ccf: runRegisterCcf]
+            : [:]
+    )
 }
 
 def validateMapMyCellsParams(params) {
@@ -4343,6 +4571,7 @@ workflow {
             "spatial_gene_analysis=${settings.run_spatial_gene_analysis}; " +
             "spatial_gene_transcripts=" +
             "${settings.spatial_gene_analysis_transcript_analysis_enabled}; " +
+            "register_ccf=${settings.run_register_ccf ?: false}; " +
             "cortical_depth=${settings.run_compute_cortical_depth}; " +
             "distance_from_object=${settings.run_distance_from_object}; " +
             "active platforms=${settings.active_platforms.join(', ')}; " +
@@ -6599,7 +6828,8 @@ workflow {
     clustering_completion_expectations_ch = post_pciseq_sample_rows_ch.flatMap {
         pairId, _row, settings ->
             if (!(settings.run_clustering_squidpy &&
-                  (settings.run_compute_cortical_depth ||
+                  (settings.run_register_ccf ||
+                   settings.run_compute_cortical_depth ||
                    settings.run_distance_from_object))) {
                 []
             } else {
@@ -6611,12 +6841,109 @@ workflow {
         .map { pairId, _segmentation, _samplesJson, _clusteringOutDir ->
             tuple(pairId, true)
         }
-        .join(clustering_completion_expectations_ch)
+        .combine(clustering_completion_expectations_ch, by: 0)
         .map { pairId, _done, expectedCount ->
             tuple(groupKey(pairId, expectedCount as int), true)
         }
         .groupTuple()
         .map { pairKey, _doneFlags -> tuple(pairKey.getGroupTarget(), true) }
+
+    register_ccf_gate_ch = post_pciseq_sample_rows_ch.flatMap { pairId, row, settings ->
+        if (!settings.run_register_ccf) {
+            []
+        } else {
+            settings.active_platforms.collect { platform ->
+                tuple(
+                    "${pairId}|${platform}",
+                    row,
+                    settings.analysis_segmentations.collect { segmentation ->
+                        def sourceKey = analysisLayerKeys(platform, segmentation).table_key
+                        clusteredSpatialdataTableKey(
+                            sourceKey,
+                            segmentation,
+                            settings.clustering_squidpy_table_key_suffix,
+                        ).toString()
+                    },
+                    settings.run_clustering_squidpy,
+                )
+            }
+        }
+    }
+    register_ccf_candidates_ch = downstream_zarrs_ch
+        .join(register_ccf_gate_ch)
+        .map { key, pairId, platform, latestZarr, row, labelTableKeys, afterClustering ->
+            tuple(pairId, key, platform, latestZarr, row, labelTableKeys, afterClustering)
+        }
+        .branch { item ->
+            after_clustering: item[6]
+            standalone: true
+        }
+    register_ccf_inputs_ch = register_ccf_candidates_ch.after_clustering
+        .combine(clustering_done_per_pair_ch, by: 0)
+        .map { item -> item[0..6] }
+        .mix(register_ccf_candidates_ch.standalone)
+        .map { pairId, key, platform, latestZarr, row, labelTableKeys, _afterClustering ->
+            def ccfConfig = ccfRegistrationConfigForPlatform(
+                row,
+                pairId,
+                platform,
+                labelTableKeys,
+                params,
+            )
+            def hints = ccfHintsPath(row, platform)
+            tuple(
+                key,
+                pairId,
+                platform,
+                groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(ccfConfig)),
+                latestZarr,
+                isBlankPath(hints) ? [] : file(normalizedPath(hints)),
+            )
+        }
+    register_ccf_results_ch = REGISTER_CCF(register_ccf_inputs_ch)
+
+    // Depth waits for the registration only when it needs its lines: a failed
+    // registration must not cost a row with hand-drawn lines its depth. Both
+    // stages hold the store's write lock from their read to their write, so
+    // they may run side by side. Without a registration in this run, a
+    // published one is used.
+    cortical_depth_awaits_ccf_ch = post_pciseq_sample_rows_ch.flatMap {
+        pairId, row, settings ->
+            if (!(settings.run_compute_cortical_depth && settings.run_register_ccf)) {
+                []
+            } else {
+                settings.active_platforms
+                    .findAll { platform -> !hasManualDepthAnnotation(row, platform) }
+                    .collect { platform -> tuple("${pairId}|${platform}", true) }
+            }
+    }
+    cortical_depth_automatic_lines_ch = register_ccf_results_ch
+        .map { key, _pairId, _platform, _latestZarr, ccfOut ->
+            tuple(key, "${ccfOut}/${ccfCorticalAnnotationName()}".toString())
+        }
+        .join(cortical_depth_awaits_ccf_ch)
+        .map { key, automaticLines, _awaits -> tuple(key, automaticLines) }
+        .mix(
+            post_pciseq_sample_rows_ch.flatMap { pairId, row, settings ->
+                if (!settings.run_compute_cortical_depth) {
+                    []
+                } else {
+                    settings.active_platforms.findAll { platform ->
+                        !settings.run_register_ccf || hasManualDepthAnnotation(row, platform)
+                    }.collect { platform ->
+                        def published = settings.ccf_registration_enabled &&
+                            !hasManualDepthAnnotation(row, platform)
+                            ? normalizedPath(
+                                publishedCcfPath(
+                                    params, pairId, platform, ccfCorticalAnnotationName()
+                                )
+                            ).toString()
+                            : ""
+                        tuple("${pairId}|${platform}", published)
+                    }
+                }
+            }
+        )
 
     compute_cortical_depth_after_clustering_gate_ch =
         post_pciseq_sample_rows_ch.flatMap { pairId, row, settings ->
@@ -6675,13 +7002,16 @@ workflow {
 
     compute_cortical_depth_inputs_ch = compute_cortical_depth_after_clustering_ch
         .mix(compute_cortical_depth_without_clustering_ch)
-        .map { key, pairId, platform, latestZarr, row, analysisSegmentations ->
+        .join(cortical_depth_automatic_lines_ch)
+        .map {
+            key, pairId, platform, latestZarr, row, analysisSegmentations, automaticLines ->
             def depthConfig = corticalDepthConfigForPlatform(
                 row,
                 pairId,
                 platform,
                 analysisSegmentations,
                 params,
+                automaticLines,
             )
             tuple(
                 key,
@@ -6719,7 +7049,7 @@ workflow {
             pairId,
             platform,
             latestZarr,
-            _corticalDepthOut,
+            corticalDepthOut,
             row,
             distanceSegmentations ->
                 tuple(
@@ -6729,6 +7059,7 @@ workflow {
                     latestZarr,
                     row,
                     distanceSegmentations,
+                    corticalDepthOut.toString(),
                 )
         }
 
@@ -6778,6 +7109,7 @@ workflow {
                     latestZarr,
                     row,
                     distanceSegmentations,
+                    null, // no depth task in this run
                 )
         }
 
@@ -6809,6 +7141,7 @@ workflow {
                     latestZarr,
                     row,
                     distanceSegmentations,
+                    null, // no depth task in this run
                 )
         }
 
@@ -6816,12 +7149,13 @@ workflow {
         .mix(distance_from_object_after_clustering_ch)
         .mix(distance_from_object_without_terminal_dependency_ch)
         .map {
-            key, pairId, platform, latestZarr, row, distanceSegmentations ->
+            key, pairId, platform, latestZarr, row, distanceSegmentations, depthOut ->
                 def distanceConfig = distanceFromObjectConfigForPlatform(
                     pairId,
                     platform,
                     distanceSegmentations,
                     params,
+                    corticalDepthWasSkipped(params, pairId, platform, depthOut),
                 )
                 def annotationPath = file(
                     normalizedPath(distanceFromObjectAnnotationPath(row, platform))
@@ -6970,6 +7304,10 @@ workflow {
         _key, pairId, _platform, _latestZarr, _corticalDepthOut ->
             tuple(pairId, "compute_cortical_depth", true)
     }
+    register_ccf_terminal_events_ch = register_ccf_results_ch.map {
+        _key, pairId, _platform, _latestZarr, _ccfOut ->
+            tuple(pairId, "register_ccf", true)
+    }
     clustering_terminal_events_ch = clustering_downstream_results_ch.map {
         pairId, _segmentation, _samplesJson, _clusteringOutDir ->
             tuple(pairId, "clustering_squidpy", true)
@@ -7001,6 +7339,7 @@ workflow {
     pair_terminal_events_ch = mapmycells_terminal_events_ch
         .mix(distance_terminal_events_ch)
         .mix(cortical_terminal_events_ch)
+        .mix(register_ccf_terminal_events_ch)
         .mix(clustering_terminal_events_ch)
         .mix(terminal_extra_clustering_terminal_events_ch)
 

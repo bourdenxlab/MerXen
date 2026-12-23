@@ -116,13 +116,14 @@ def test_dwight_gpu_processes_use_one_fixed_host_lock(
     ):
         assert f'withName: "{process_name}"' in dwight_config_text
     # Seven tasks hold the lock for their whole run (including the stock
-    # Cellpose comparison); BUILD_SPATIALDATA and CELLPOSE_HITL_TRAIN only
-    # export the path because their Python GPU phases acquire the lock.
+    # Cellpose comparison); BUILD_SPATIALDATA, CELLPOSE_HITL_TRAIN and
+    # REGISTER_CCF only export the path because their Python GPU phases acquire
+    # the lock.
     assert (
         dwight_config_text.count(
             'MERXEN_GPU_LOCK_FILE="${params.gpu_process_lock_file}"'
         )
-        == 9
+        == 10
     )
     assert dwight_config_text.count('exec 9<"\\${MERXEN_GPU_LOCK_FILE}"') == 7
     assert 'exec 9>"\\${MERXEN_GPU_LOCK_FILE}"' not in dwight_config_text

@@ -8,6 +8,7 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pytest
 from shapely.geometry import box
 
 from merxen.analysis.transcript_spatial_patterns import (
@@ -195,3 +196,45 @@ def test_tissue_polygon_uses_pial_and_tissue_edge_annotations(
 
     assert np.isclose(polygon.area, 100.0)
     assert polygon.contains(box(4.0, 4.0, 6.0, 6.0))
+
+
+@pytest.mark.parametrize("with_edge", [False, True])
+def test_tissue_polygon_of_atlas_lines_is_the_atlas_brain(
+    tmp_path: Path, with_edge: bool
+) -> None:
+    """The pia of an atlas piece ends inside the brain, away from any edge."""
+
+    def feature(role: str, kind: str, coordinates: list[object]) -> dict[str, object]:
+        return {
+            "type": "Feature",
+            "properties": {"role": role, "tissue_piece_id": "hemisphere_1"},
+            "geometry": {"type": kind, "coordinates": coordinates},
+        }
+
+    def square(low: float, high: float) -> list[object]:
+        return [[[low, low], [high, low], [high, high], [low, high], [low, low]]]
+
+    features = [
+        feature("pia", "LineString", [[0, 0], [45, 0], [45, 30]]),
+        feature("wm", "LineString", [[0, 10], [35, 10], [35, 30]]),
+        feature("ribbon", "Polygon", square(0, 30)),
+        feature("exclusion", "Polygon", square(50, 60)),
+        feature("atlas_brain", "Polygon", square(0, 100)),
+    ]
+    if with_edge:
+        edge = [[0, 0], [100, 0], [100, 80], [0, 80], [0, 0]]
+        features.append(feature("side", "LineString", edge))
+    path = tmp_path / "exported.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": features}))
+
+    polygon = build_analysis_tissue_polygon(
+        SpatialGeneAnalysisSampleConfig(
+            sample_id="toy",
+            platform="XENIUM",
+            zarr_path=tmp_path / "toy.zarr",
+            annotation_path=path,
+        )
+    )
+
+    # A drawn edge wins. The excluded square is missing from both.
+    assert np.isclose(polygon.area, (8000.0 if with_edge else 10000.0) - 100.0)

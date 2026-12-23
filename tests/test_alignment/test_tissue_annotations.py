@@ -110,6 +110,33 @@ def test_alignment_annotation_requires_one_shared_tissue_edge(tmp_path: Path) ->
         load_alignment_tissue_annotation(path, platform="XENIUM")
 
 
+@pytest.mark.parametrize(
+    ("edge", "area"),
+    [(None, 396.0), ("open", 396.0), ("closed", 321.0), ("nearly", 321.0)],
+)
+def test_alignment_annotation_takes_the_brain_outline_of_atlas_lines(
+    tmp_path: Path, edge: str | None, area: float
+) -> None:
+    """The pial lines of the atlas end inside the brain and close no edge."""
+    path = _write_annotation(tmp_path / "atlas.geojson", include_edge=False)
+    content = json.loads(path.read_text())
+    ring = [[0.0, 5.0], [20.0, 5.0], [20.0, 25.0], [0.0, 25.0], [0.0, 5.0]]
+    content["features"].append(_feature("Polygon", [ring], role="atlas_brain"))
+    drawn = {
+        "open": ring[:3],
+        "nearly": [[1, 5], [20, 5], [20, 21.25], [0, 21.25], [0, 5]],
+        "closed": [[0, 5], [20, 5], [20, 21.25], [0, 21.25], [0, 5]],
+    }
+    if edge is not None:
+        content["features"].append(_feature("LineString", drawn[edge], role="side"))
+    path.write_text(json.dumps(content))
+
+    annotation = load_alignment_tissue_annotation(path, platform="XENIUM")
+
+    assert annotation.polygon.area == pytest.approx(area)
+    assert not annotation.polygon.contains(Point(15.0, 15.0))
+
+
 def test_valis_configuration_requires_both_platform_annotations(tmp_path: Path) -> None:
     """The production dispatcher must fail before attempting image resolution."""
     config = AlignmentConfig(

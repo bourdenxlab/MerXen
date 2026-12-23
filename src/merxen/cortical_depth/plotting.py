@@ -248,6 +248,8 @@ def plot_cells_by_annotation(
     categories = {
         "outside_brain": ("outside brain", "#9aa7b2"),
         "white_matter": ("white matter", "#f7f7f2"),
+        # Only with atlas annotations: brain outside isocortex and fibre tracts.
+        "other_brain": ("other brain", "#c9b48f"),
         "grey_matter": ("grey matter", "#4d4d4d"),
         "excluded": ("excluded", "#c44e52"),
     }

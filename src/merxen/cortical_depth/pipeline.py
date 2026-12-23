@@ -34,6 +34,7 @@ from merxen.cortical_depth.boundaries import (
     BoundaryPieceAnnotations,
     load_boundary_annotations,
 )
+from merxen.cortical_depth.config import CorticalDepthStageConfig
 from merxen.cortical_depth.equivolumetric import compute_equal_area_depth
 from merxen.cortical_depth.frames import (
     DEPTH_PROVENANCE_UNS_KEY,
@@ -69,6 +70,8 @@ logger = logging.getLogger(__name__)
 # duplicated here to avoid importing that heavy module into this stage.
 BROAD_CLASS_COLUMN = "broad_class"
 SUBCLUSTER_LABEL_COLUMN = "subcluster_label"
+# Also read by corticalDepthWasSkipped in workflows/main.nf.
+SKIPPED_FILE = "cortical_depth_skipped.json"
 DEPTH_COLUMNS_FOR_VIOLINS = ("laplace_depth", "equivolumetric_depth")
 
 
@@ -89,6 +92,16 @@ def run_cortical_depth(config: CorticalDepthConfig) -> dict[str, Path]:
     if not latest_path.exists():
         raise FileNotFoundError(f"[{config.dataset_name}] Missing zarr: {latest_path}")
     output_dir.mkdir(parents=True, exist_ok=True)
+    skipped_path = output_dir / SKIPPED_FILE
+    if (
+        isinstance(config, CorticalDepthStageConfig)
+        and config.skip_without_annotation
+        and config.annotation_path is not None
+        and not config.annotation_path.exists()
+    ):
+        return {"skipped": _skip_cortical_depth(config, skipped_path)}
+    # Its presence tells the distance stage that the tables hold no depth.
+    skipped_path.unlink(missing_ok=True)
 
     log_status(f"[{config.dataset_name}] Loading cortical-depth annotations")
     annotations = load_boundary_annotations(
@@ -164,6 +177,66 @@ def run_cortical_depth(config: CorticalDepthConfig) -> dict[str, Path]:
     paths["latest_zarr"] = latest_path
     log_status(f"[{config.dataset_name}] Cortical-depth computation complete")
     return paths
+
+
+def _skip_cortical_depth(config: CorticalDepthConfig, skipped_path: Path) -> Path:
+    """Record a section without cortical lines and drop its earlier depth."""
+    reason = "the CCF registration wrote no cortical lines"
+    logger.warning("[%s] Cortical depth skipped: %s", config.dataset_name, reason)
+    cleared: list[str] = []
+    if config.write_spatialdata_table:
+        cleared = _drop_depth_columns(config)
+    skipped_path.write_text(
+        json.dumps(
+            {
+                "dataset_name": config.dataset_name,
+                "reason": reason,
+                "tables_cleared": cleared,
+            }
+        )
+        + "\n"
+    )
+    return skipped_path
+
+
+def _drop_depth_columns(config: CorticalDepthConfig) -> list[str]:
+    """Remove the depth of an earlier run from the configured tables.
+
+    Its lines no longer apply, and later stages would select cells with them.
+    The clustered tables hold a copy of the columns when clustering ran after
+    the earlier depth.
+
+    Args:
+        config: Stage settings.
+
+    Returns:
+        Keys of the tables that were rewritten.
+    """
+    store = Path(config.latest_zarr_path)
+    keys = [str(table.table_key) for table in config.tables]
+    keys += [_clustering_table_key(table) for table in config.tables]
+    cleared: list[str] = []
+    with spatialdata_write_lock(store):
+        sdata_obj = sd.read_zarr(store)
+        try:
+            for key in dict.fromkeys(keys):
+                if key not in sdata_obj.tables:
+                    continue
+                table = sdata_obj.tables[key]
+                stale = [name for name in CORTICAL_DEPTH_COLUMNS if name in table.obs]
+                if not stale and DEPTH_PROVENANCE_UNS_KEY not in table.uns:
+                    continue
+                updated = table.copy()
+                updated.obs = updated.obs.drop(columns=stale)
+                updated.uns.pop(DEPTH_PROVENANCE_UNS_KEY, None)
+                write_or_replace_element(
+                    sdata_obj, key, "tables", updated, overwrite=True
+                )
+                cleared.append(key)
+        finally:
+            del sdata_obj
+            force_release(note=f"after {config.dataset_name} cortical depth")
+    return cleared
 
 
 def _process_annotation_piece(
@@ -276,6 +349,16 @@ def _empty_piecewise_assignments(cell_ids: pd.Index, n_cells: int) -> pd.DataFra
     return assignments
 
 
+def _clear_depth(assignments: pd.DataFrame, chosen: np.ndarray) -> None:
+    """Remove the depth of cells in folds, damage or foreign tissue."""
+    if not chosen.any():
+        return
+    empty = _empty_piecewise_assignments(assignments.index[chosen], int(chosen.sum()))
+    empty["cortical_depth_qc_flag"] = "flagged_tissue"
+    for column in empty.columns:
+        assignments.loc[chosen, column] = empty[column].to_numpy()
+
+
 def _annotate_table(
     *,
     sdata_obj: Any,
@@ -332,6 +415,11 @@ def _annotate_table(
         piece_results,
         side_boundary_distance_um=config.side_boundary_distance_um,
     )
+    if annotations.flagged_tissue is not None:
+        _clear_depth(
+            assignments,
+            _points_inside_geometry(coords.coordinates, annotations.flagged_tissue),
+        )
     assignments["cortical_depth_annotation"] = _classify_cell_tissue_annotations(
         coords.coordinates,
         piece_results,
@@ -578,13 +666,24 @@ def _classify_cell_tissue_annotations(
     piece_results: list[PieceDepthResult],
     annotations: BoundaryAnnotationSet,
 ) -> np.ndarray:
-    """Classify cells as grey matter, white matter, excluded, or outside brain."""
+    """Classify cells as grey matter, white matter, excluded, or outside brain.
+
+    ``grey_matter`` is the cortical ribbon. With hand-drawn outlines, every
+    other cell inside the brain counts as white matter. Atlas annotations know
+    the fibre tracts, so there the remaining cells are ``other_brain``.
+    """
     coords = np.asarray(points, dtype=float)
     labels = np.full(coords.shape[0], "outside_brain", dtype=object)
 
     brain_polygon = _brain_polygon_from_annotations(annotations)
     if brain_polygon is not None:
         labels[_points_inside_geometry(coords, brain_polygon)] = "white_matter"
+    if annotations.atlas_brain is not None:
+        inside = _points_inside_geometry(coords, annotations.atlas_brain)
+        labels[inside] = "other_brain"
+    if annotations.atlas_fiber_tracts is not None:
+        inside = _points_inside_geometry(coords, annotations.atlas_fiber_tracts)
+        labels[inside] = "white_matter"
 
     for result in piece_results:
         labels[_points_inside_geometry(coords, result.grid.polygon)] = "grey_matter"
@@ -592,6 +691,9 @@ def _classify_cell_tissue_annotations(
     if annotations.exclusions:
         exclusions = unary_union(list(annotations.exclusions))
         labels[_points_inside_geometry(coords, exclusions)] = "excluded"
+    if annotations.flagged_tissue is not None:
+        inside = _points_inside_geometry(coords, annotations.flagged_tissue)
+        labels[inside] = "excluded"
     return labels
 
 

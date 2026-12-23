@@ -65,6 +65,7 @@
   "workflows/modules/proseg_bootstrap.nf::ENSURE_PROSEG::script": "d435b018884afe5f8daf1a680a4fb4e346b6215012cb27b5da696c69b0d37f7a",
   "workflows/modules/qc.nf::QC::script": "64ad812e0d017ca21a0965faae2ba0bf007a237296041acdd845207248f2a4de",
   "workflows/modules/qc.nf::VALIDATE_ANALYSIS_LAYER::script": "6a6ecbde5506f50b515c9d8e17a640ec6a9fa90916deb6055f5f44ac346b5f83",
+  "workflows/modules/register_ccf.nf::REGISTER_CCF::script": "1c2dc2ca42b2b815e7da436c665f45cb0b2a784a53cb4382ebe0fcaaa967d416",
   "workflows/modules/register_images.nf::REGISTER_IMAGES::script": "a514fe054fb3f4e03086d635d3e42738c0348111c41745e2452ff0a606698d48",
   "workflows/modules/segmentation.nf::CELLPOSE_NUCLEI_SEGMENT::script": "aa76aa01e330337f0041341b7ebe4b2e4ec773db9e04bf77f24585740503ce01",
   "workflows/modules/segmentation.nf::CELLPOSE_SEGMENT::script": "f9fa20883111364417ddc272cd02e1a4c0102de7eb5f5c2265088ec14bfd6e95",

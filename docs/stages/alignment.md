@@ -38,7 +38,9 @@ The stage:
    piece is closed against the one shared tissue-edge line, the resulting
    polygons are unioned, and all exclusion polygons are subtracted globally.
    White-matter boundaries, ribbon polygons, and other annotation roles are
-   ignored. The geometry is mapped from dataset µm directly onto the
+   ignored. A file from the [atlas lines](ccf-registration.md#automatic-cortical-depth)
+   brings the outline of the brain, which is used as the tissue instead, unless
+   a closed tissue edge was drawn. The geometry is mapped from dataset µm directly onto the
    registration canvas and clipped only to acquired image support; no
    thresholding, closing, hole filling, dilation, or erosion is applied.
    Missing or invalid annotations fail the VALIS stage explicitly, even when

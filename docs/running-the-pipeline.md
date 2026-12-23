@@ -63,7 +63,8 @@ Common optional parameters:
 | `--enable_alignment` | Run optional DAPI-only VALIS alignment and alignment QC before comparison. Paired mode only. Defaults to `false`. |
 | `--alignment_backend` | Alignment implementation: `valis` (default) or explicit `legacy_spateo`. |
 | `--mecr_enabled` | Run species-matched whole-brain mutually exclusive co-expression rate analysis after QC. Defaults to `true` for human and `false` for mouse because the complete WMB download is about 151 GB. |
-| `--cortical_depth_enabled` | Run cortical-depth tissue/depth annotation after clustering. Requires boundary GeoJSON annotations. Defaults to `false`. |
+| `--ccf_registration_enabled` | Match mouse sections to the Allen CCFv3 after clustering. Needs `--ccf_reference_dir`. Defaults to `false`; see [Allen CCF registration](stages/ccf-registration.md). |
+| `--cortical_depth_enabled` | Run cortical-depth tissue/depth annotation after clustering. Requires boundary GeoJSON annotations or `--ccf_registration_enabled true`. Defaults to `false`. |
 | `--distance_from_object_enabled` | Run registered polygon-edge distance annotation and paired near-vs-far pseudobulk analysis. Defaults to `false`. |
 | `--distance_from_object_segmentations` | Object-distance branches; defaults to `proseg,original,cellpose`. The former names remain accepted aliases. |
 | `--mender_enabled` | Run independent CPU-only MENDER spatial-domain analysis. Defaults to `false`. |
@@ -121,8 +122,8 @@ checks explicitly configured marker/stat/gene-mapper files. Automatically
 downloaded assets are validated during cached download instead.
 When `compute_cortical_depth` is selected, preflight checks pial/tissue-edge
 annotation GeoJSONs or a combined role-labelled annotation GeoJSON for every
-active platform. Gray/white boundaries are optional for pial-only mask/QC
-pieces.
+active platform, unless the row takes its lines from the atlas registration.
+Gray/white boundaries are optional for pial-only mask/QC pieces.
 When `distance_from_object` is selected, preflight checks the registered object
 GeoJSON for every active platform. The stage itself verifies that every chosen
 table already has `cortical_depth_annotation`.
@@ -279,6 +280,10 @@ writer stopped in between leaves both, and the next stage that takes the
 store's lock (or writes that element) puts the previous version back; the
 stage that was replacing it then sees the old element and writes again. A
 backup without a journal, left by an earlier MerXen version, is not touched.
+`register_ccf` replaces several elements at once and keeps their previous
+versions in `.latest_spatialdata.zarr.merxen-swap` beside the store. After a
+stop in between, the next stage that takes the store's lock puts them back. Do
+not delete that folder by hand: until then it holds the only copy.
 The ATERA ProSeg stitch and the ATERA Cellpose layer remove their recorded
 fingerprint before their first write and write it after their last, so a
 stitch or layer build stopped part-way is never taken for a complete one.
@@ -399,7 +404,7 @@ Accepted stages are:
 `build_spatialdata`, `segment_nuclei`, `segment`, `enrich`, `register_images`,
 `mask_image_quantification`, `qc`, `mecr`, `align`, `align_qc`, `compare`,
 `visualize`, `spatial_gene_analysis`, `clustering_squidpy`,
-`compute_cortical_depth`, and `mapmycells`.
+`register_ccf`, `compute_cortical_depth`, and `mapmycells`.
 `register_images` is only active for Xenium rows that set
 `xenium_registered_images_csv`; see [Image registration](stages/register-images.md).
 `mecr` is only active for rows whose effective `mecr_enabled` value is `true`.
@@ -408,6 +413,8 @@ Accepted stages are:
 visualization directly to clustering. Its annotation-dependent transcript
 component can be disabled separately per row with
 `spatial_gene_analysis_transcript_analysis_enabled=false`.
+`register_ccf` is only active for mouse rows whose effective
+`ccf_registration_enabled` value is `true`.
 `compute_cortical_depth` is only active
 for rows whose effective `cortical_depth_enabled` value is `true`. Alignment
 stages are only active for rows whose effective `enable_alignment` value is

@@ -28,6 +28,7 @@ from merxen.distance_from_object.annotations import (
     load_object_annotations,
     write_object_annotations,
 )
+from merxen.distance_from_object.config import DistanceFromObjectStageConfig
 from merxen.distance_from_object.distances import (
     apply_distance_columns,
     assign_distances_to_objects,
@@ -54,6 +55,14 @@ def run_distance_from_object(config: DistanceFromObjectConfig) -> dict[str, Path
     if not latest_path.exists():
         raise FileNotFoundError(f"[{config.dataset_name}] Missing zarr: {latest_path}")
     output_dir.mkdir(parents=True, exist_ok=True)
+    if (
+        isinstance(config, DistanceFromObjectStageConfig)
+        and config.cortical_depth_skipped
+    ):
+        return {
+            "summary": _record_skip(config, output_dir),
+            "latest_zarr": latest_path,
+        }
     annotations = load_object_annotations(
         config.object_annotation_path,
         object_types=config.object_types,
@@ -117,6 +126,29 @@ def run_distance_from_object(config: DistanceFromObjectConfig) -> dict[str, Path
     paths["summary"] = summary_path
     log_status(f"[{config.dataset_name}] Distance-from-object annotation complete")
     return paths
+
+
+def _record_skip(config: DistanceFromObjectConfig, output_dir: Path) -> Path:
+    """Write the summary of a section whose cortical depth was skipped.
+
+    The stage succeeds, because MENDER and GASTON wait for its output. The
+    cohort analysis passes over a section without pseudobulk counts.
+    """
+    log_status(
+        f"[{config.dataset_name}] Distance from object skipped: cortical depth was "
+        "skipped, so no cell is known to lie in grey matter"
+    )
+    summary_path = output_dir / "distance_from_object_summary.json"
+    summary = {
+        "pair_id": config.pair_id,
+        "dataset_name": config.dataset_name,
+        "platform": config.platform,
+        "status": "skipped",
+        "reason": "cortical_depth_skipped",
+        "tables": {},
+    }
+    summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+    return summary_path
 
 
 def run_distance_from_object_cohort(

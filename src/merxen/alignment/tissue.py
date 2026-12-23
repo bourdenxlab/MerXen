@@ -68,7 +68,7 @@ def load_alignment_tissue_annotation(
     *,
     platform: str,
 ) -> AlignmentTissueAnnotation:
-    """Load and validate the required manual VALIS tissue annotation."""
+    """Load and validate the required VALIS tissue annotation."""
     normalized_platform = str(platform).upper()
     annotation_path = Path(path).expanduser().resolve()
     if not annotation_path.exists():

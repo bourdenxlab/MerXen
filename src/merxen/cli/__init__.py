@@ -36,6 +36,10 @@ from merxen.cli.run_atera_proseg import (
     atera_proseg_tile_command,
 )
 from merxen.cli.run_build_spatialdata import build_spatialdata_command
+from merxen.cli.run_ccf_registration import (
+    prepare_ccf_reference_command,
+    register_ccf_command,
+)
 from merxen.cli.run_cellpose_hitl import (
     cellpose_hitl_export_command,
     cellpose_hitl_import_command,
@@ -130,6 +134,8 @@ main.add_command(alignment_qc_command)
 main.add_command(check_alignment_deps_command)
 main.add_command(compare_command)
 main.add_command(cortical_depth_command)
+main.add_command(prepare_ccf_reference_command)
+main.add_command(register_ccf_command)
 main.add_command(distance_from_object_command)
 main.add_command(distance_from_object_cohort_command)
 main.add_command(visualize_command)
