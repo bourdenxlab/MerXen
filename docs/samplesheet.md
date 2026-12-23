@@ -105,9 +105,24 @@ post_xenium_if,if_slide1.ome.tiff,if_slide1_matrix.csv,DAPI;p62;AT8
 
 Full details: [Image registration](stages/register-images.md#inputs).
 
+### Atlas registration columns
+
+Mouse rows only; see [Allen CCF registration](stages/ccf-registration.md).
+
+| Column pattern | Description |
+|----------------|-------------|
+| `ccf_registration_enabled` | Row-level switch. Blank inherits `--ccf_registration_enabled` (default `false`). |
+| `<platform>_ccf_hints_json` | Optional [hints file](stages/ccf-registration.md#correct-a-match) that corrects the match. Generic alias: `ccf_hints_json`. |
+| `<platform>_ccf_orientation` | `auto`, `coronal` or `sagittal`. Blank inherits `--ccf_orientation` (default `auto`). Generic alias: `ccf_orientation`. |
+
 ### Cortical-depth annotation columns
 
-When cortical depth is enabled, each active platform must provide either a
+A row with `ccf_registration_enabled=true` needs none of these columns for
+cortical depth: its lines come from the atlas, unless the row provides its own.
+Transcript spatial-gene analysis (on by default) and VALIS alignment still need
+them ([Run](stages/ccf-registration.md#run)).
+
+When cortical depth is enabled, each active platform must otherwise provide either a
 combined role-labelled annotation GeoJSON or separate pial boundary GeoJSON
 files. Gray/white matter boundaries are optional for pial-only mask/QC pieces.
 Platform-specific columns are preferred; generic
@@ -121,7 +136,9 @@ when a row runs `align`, both
 `cortical_depth_enabled=false`. Each combined file must contain one or more
 role-labelled pial lines and exactly one shared tissue-edge line. VALIS unions
 the pial/edge pieces, subtracts every exclusion polygon, and ignores WM,
-ribbon, and all other roles. It does not accept the separate-file aliases for
+ribbon, and all other roles. A file made from the
+[atlas lines](stages/ccf-registration.md#automatic-cortical-depth) needs no
+tissue edge: its brain outline is the tissue. VALIS does not accept the separate-file aliases for
 this mask. The legacy Spateo backend retains its previous behavior and does
 not require these files.
 

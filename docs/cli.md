@@ -283,6 +283,39 @@ Details: [Stage 4 — QC](stages/qc.md).
 
 ---
 
+## `merxen prepare-ccf-reference`
+
+Build the Allen CCF reference that `register-ccf` reads. Run it once.
+
+```bash
+merxen prepare-ccf-reference --raw-dir ccf_raw --output-dir ccf_prepared --download
+```
+
+| Option | Description |
+|--------|-------------|
+| `--raw-dir DIR` | Folder of the public input files (about 4.5 GB). |
+| `--output-dir DIR` | Prepared reference folder (about 8.5 GB). |
+| `--download` / `--no-download` | Fetch missing public files. Defaults to `--no-download`. |
+| `--device NAME` | Torch device. Defaults to `cuda`. |
+
+---
+
+## `merxen register-ccf`
+
+Register one mouse section to the Allen CCFv3 and update its tables and transcripts.
+
+```bash
+merxen register-ccf --config ccf_registration_config.json
+```
+
+| Option | Description |
+|--------|-------------|
+| `--config PATH` | JSON validated against `CcfRegistrationConfig`. |
+
+Details: [Allen CCF registration](stages/ccf-registration.md).
+
+---
+
 ## `merxen compute-cortical-depth`
 
 Compute cortical-depth coordinates and update selected AnnData tables.
@@ -293,7 +326,7 @@ merxen compute-cortical-depth --config cortical_depth_config.json
 
 | Option | Description |
 |--------|-------------|
-| `--config PATH` | JSON validated against `CorticalDepthConfig`. |
+| `--config PATH` | JSON validated against `CorticalDepthStageConfig` (`CorticalDepthConfig` plus `skip_without_annotation`). |
 
 Details: [Cortical depth](stages/cortical-depth.md).
 
@@ -315,7 +348,8 @@ Combine pair-level pseudobulks for one platform and run paired PyDESeq2.
 merxen distance-from-object-cohort --config distance_from_object_cohort_config.json
 ```
 
-The commands validate `DistanceFromObjectConfig` and
+The commands validate `DistanceFromObjectStageConfig`
+(`DistanceFromObjectConfig` plus `cortical_depth_skipped`) and
 `DistanceFromObjectCohortConfig`, respectively. See [Distance from
 object](stages/distance-from-object.md).
 

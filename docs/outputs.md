@@ -21,6 +21,7 @@ ${outdir}/
 │   │   ├── spatialdata/
 │   │   ├── segmentation/
 │   │   ├── enrichment/
+│   │   ├── register_ccf/
 │   │   ├── compute_cortical_depth/
 │   │   ├── distance_from_object/
 │   │   ├── reseg/
@@ -31,6 +32,7 @@ ${outdir}/
 │   │   ├── spatialdata/
 │   │   ├── segmentation/
 │   │   ├── enrichment/
+│   │   ├── register_ccf/
 │   │   ├── compute_cortical_depth/
 │   │   ├── distance_from_object/
 │   │   ├── reseg/
@@ -125,6 +127,7 @@ Path: `${outdir}/<pair_id>/<platform>/latest/`
 |------|----------|
 | `latest_spatialdata.zarr` | Durable current SpatialData artifact. Segmentation writes the refined ProSeg result here, then enrichment updates it in place with additive shapes, images, and tables. This is the primary downstream input. Its root also holds `segmentation_image_preprocessing.json`, the bead-removal identity of the image its prior masks (and so its cells) came from; it is checked before the store is reused or enriched. Stores built since the input record was added also record there (`proseg_inputs`) the size and modification time of `transcripts_for_proseg.csv`, the Cellpose mask and probabilities, and the ProSeg settings that change the cells; a re-run rebuilds a store whose recorded inputs differ from the current ones ([Resuming a run](running-the-pipeline.md#resuming-a-run)). |
 | `.latest_spatialdata.zarr.enrich.merxen-incomplete` | Hidden marker that exists only while ENRICH writes into the store. One left behind means the enrichment was stopped or failed part-way; the next ENRICH rebuilds it instead of skipping it. |
+| `.latest_spatialdata.zarr.merxen-swap` | Hidden folder that exists only while `register_ccf` replaces parts of the store. One left behind means the stage was stopped part-way and holds the only copy of the previous parts: do not delete it. The next stage that writes to the store puts them back ([Resuming a run](running-the-pipeline.md#resuming-a-run)). |
 | `latest_spatialdata.zarr/<type>/.<element>.merxen-backup-*`, `.<element>.merxen-replacing.json` | The previous version of an element while it is replaced, and the journal that names it. Both left behind mean the writer was stopped part-way; the next writer of the store puts the previous version back ([Resuming a run](running-the-pipeline.md#resuming-a-run)). A backup without a journal, left by an earlier MerXen version, is not touched. |
 
 #### SpatialData identifier contract
@@ -308,6 +311,14 @@ When the hybrid table exists, Cellpose measurements are joined to
 hybrid expression matrix is unchanged; image features are stored in prefixed
 `obs` columns and `.obsm["cellpose_image_quantification"]`.
 
+### Allen CCF registration
+
+Path: `${outdir}/<pair_id>/<platform>/register_ccf/`
+
+Only present when `--ccf_registration_enabled true`. The files, and the `ccf_*`
+columns added to the cell tables and transcripts, are listed in
+[Allen CCF registration](stages/ccf-registration.md#outputs).
+
 ### Cortical Depth
 
 Path: `${outdir}/<pair_id>/<platform>/compute_cortical_depth/`
@@ -327,8 +338,9 @@ Only present when `--cortical_depth_enabled true`.
 | `compute_cortical_depth_out/*_laplace_equivolumetric_difference.png` | Raster difference plot of `laplace_depth - equivolumetric_depth`. PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_cells_laplace_depth.png` | Cells colored by `laplace_depth`. PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_cells_equivolumetric_depth.png` | Cells colored by `equivolumetric_depth`. PDF copy is also written. |
-| `compute_cortical_depth_out/<segmentation>/*_cells_tissue_annotation.png` | All cells colored as `grey_matter`, `white_matter`, `excluded`, or `outside_brain`. PDF copy is also written. |
+| `compute_cortical_depth_out/<segmentation>/*_cells_tissue_annotation.png` | All cells colored as `grey_matter`, `white_matter`, `other_brain` (atlas annotations only), `excluded`, or `outside_brain`. PDF copy is also written. |
 | `compute_cortical_depth_out/cortical_depth_qc_summary.json` | Cell inside/outside counts, assigned counts, streamline thickness stats, failed/flagged streamlines, warnings (including `frame_mismatch_suspected:<segmentation>`), and per table the boundary frame, the cell coordinate source and the frame check `edge_to_nearest_cell_median_um` / `ribbon_bin_occupancy` ([Coordinate frame](stages/cortical-depth.md#coordinate-frame)). |
+| `compute_cortical_depth_out/cortical_depth_skipped.json` | Written instead of all other files when the atlas registration gave no cortical lines ([Automatic cortical depth](stages/ccf-registration.md#automatic-cortical-depth)). |
 
 The updated AnnData `obs` columns include `inside_cortical_ribbon`,
 `cortical_depth_annotation`, `laplace_depth`, `equivolumetric_depth`,
@@ -353,7 +365,7 @@ Only present when `--distance_from_object_enabled true`.
 | `distance_from_object_out/<segmentation>/pseudobulk_samples.csv` | Pseudobulk group and eligible-cell counts. |
 | `distance_from_object_out/<segmentation>/cells_object_distance.png` | Spatial distance QC plot; PDF is also written. |
 | `distance_from_object_out/<segmentation>/cells_object_proximity_counts.png` | Tissue-by-proximity counts; PDF is also written. |
-| `distance_from_object_out/distance_from_object_summary.json` | Object, tissue, proximity, and pseudobulk counts for all branches. |
+| `distance_from_object_out/distance_from_object_summary.json` | Object, tissue, proximity, and pseudobulk counts for all branches; or `"status": "skipped"`, as the only file, when cortical depth was skipped. |
 
 Cohort path:
 `${outdir}/distance_from_object/cohort/<platform>/`

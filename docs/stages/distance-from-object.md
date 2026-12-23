@@ -31,8 +31,8 @@ Each active platform needs:
 - `object_type` (the user-provided class/name) and a unique `object_id` on each
   feature; and
 - `cortical_depth_annotation` in each selected cell table, normally written by
-  `compute_cortical_depth` with the values `grey_matter`, `white_matter`, and
-  `outside_brain`.
+  `compute_cortical_depth` with the values `grey_matter`, `white_matter`,
+  `outside_brain`, `excluded` and, with atlas lines, `other_brain`.
 
 The napari comparison viewer can create, validate, export, and reload the
 object GeoJSON. Use the samplesheet columns
@@ -126,6 +126,12 @@ of the registered object GeoJSON and, for each segmentation, a per-cell
 Parquet sidecar, near/far pseudobulk H5AD and sample CSV, spatial QC plots, and
 a JSON summary. When table writing is enabled, the distance columns are also
 added to the existing SpatialData tables in place.
+
+When cortical depth was skipped because the
+[atlas registration](ccf-registration.md#automatic-cortical-depth) gave no
+cortical lines, no cell is known to lie in grey matter. The stage then writes
+only the summary, with `"status": "skipped"`, and the cohort analysis leaves
+the section out.
 
 After all pair-level tasks finish, each platform gets a cohort directory with
 paired pseudobulk counts, sample metadata, PyDESeq2 CSV/Parquet results,

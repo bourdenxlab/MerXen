@@ -55,6 +55,7 @@ converge at alignment; dashed stations are governed by a parameter. See
 - [Image registration](stages/register-images.md) (post-Xenium IF onto the mask grid)
 - [Manual landmark registration](stages/manual-registration.md) (standalone workflows, not a stage of `main.nf`)
 - [Mask image quantification](stages/mask-image-quantification.md)
+- [Allen CCF registration](stages/ccf-registration.md) (mouse atlas regions, coordinates and automatic cortical lines)
 - [Cortical depth](stages/cortical-depth.md)
 - [QC](stages/qc.md)
 - [Mutually exclusive co-expression rate (MECR)](stages/mecr.md)

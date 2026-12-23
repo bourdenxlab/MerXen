@@ -30,7 +30,9 @@ per selected cell; they do not operate directly on transcript coordinates.
 1. Stream native transcript `x`, `y`, and gene labels in 500,000-row chunks.
    Existing transcript-to-cell assignments are never read.
 2. Restrict the point process to the tissue polygon bounded by the pial and
-   tissue-edge annotations, subtracting any exclusion polygons.
+   tissue-edge annotations, subtracting any exclusion polygons. A file exported
+   from the [atlas lines](ccf-registration.md#automatic-cortical-depth) uses the
+   atlas outline of the brain instead, unless a closed tissue edge was drawn.
 3. Classify every retained transcript by geometry. A point inside a
    `cellpose_nuclei` polygon is **nuclear**; otherwise a point inside the active
    cell segmentation is **cytoplasmic**; otherwise it is **extracellular**.

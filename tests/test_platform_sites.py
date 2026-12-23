@@ -244,6 +244,11 @@ REASONS: dict[str, dict[str, str]] = {
         "src/merxen/analysis/clustering_squidpy.py": (
             "MERSCOPE-moving aligned layers (pairing role)"
         ),
+        "src/merxen/ccf_registration/stage.py": (
+            "how each platform stores pixels it never imaged (exact zeros only for "
+            "MERSCOPE); the registry has no such field and the stage's config "
+            "accepts MERSCOPE and XENIUM only"
+        ),
         "src/merxen/config.py": "pairing roles of AlignmentConfig",
         "src/merxen/distance_from_object/pipeline.py": (
             "MERSCOPE-moving aligned layers (pairing role)"
@@ -522,6 +527,9 @@ PINNED: dict[str, dict[str, tuple[str, ...]]] = {
         "src/merxen/analysis/clustering_squidpy.py": (
             'if platform.upper() == "MERSCOPE" and aligned_preferred in sdata_obj.shapes:',  # noqa: E501
             'if platform.upper() == "MERSCOPE" and aligned_region in sdata_obj.shapes:',
+        ),
+        "src/merxen/ccf_registration/stage.py": (
+            'zero_is_unscanned=config.platform == "MERSCOPE",',
         ),
         "src/merxen/config.py": (
             'self.fixed_platform != "XENIUM" or self.moving_platform != "MERSCOPE"',

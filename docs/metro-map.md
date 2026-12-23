@@ -33,7 +33,8 @@ being two datasets and starts being one comparison.
 by default. `MECR` and the ProSeg hybrid branch are dashed but run in a default
 human invocation (`mecr_enabled = true`, `proseg_hybrid_enabled = true`). Mouse
 mode leaves the large WMB-backed MECR branch disabled unless opted in; cortical
-depth, distance-from-object and MapMyCells are dashed and default to off. See
+depth, distance-from-object, MapMyCells and `Atlas match` (`REGISTER_CCF`) are
+dashed and default to off. See
 [Configuration](configuration.md) for the switches. `Gene panel`
 (`ANNOTATE_PANEL`), `Reference prep` (`ANNOTATE_REFERENCE_PREP`), `Map cells`
 (`CLUSTERING_SQUIDPY_ANNOTATE_MAP`), `Resolve labels`

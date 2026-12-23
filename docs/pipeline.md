@@ -189,7 +189,8 @@ For a samplesheet row with `pair_id=EXAMPLE01`:
 | 9 | `VISUALIZE` × 1 | `merxen visualize` | updated MERSCOPE zarr if enabled; otherwise analysis-ready zarrs | `visualize_out/` (PNG plots) |
 | 10 | `SPATIAL_GENE_ANALYSIS` × 1 | `merxen spatial-gene-analysis` | same paired zarrs plus tissue annotations, after visualization in full runs | `spatial_gene_analysis_out/` (Moran/Geary plus signed-distance, nested pair-null, rankings, and diagnostic plots) |
 | 11 | `CLUSTERING_SQUIDPY` × 1 | `merxen clustering-squidpy` | same paired zarrs, after spatial gene analysis in full runs | `clustering_squidpy_out/` plus derived clustered tables in each durable zarr |
-| 12 | `COMPUTE_CORTICAL_DEPTH` × platform | `merxen compute-cortical-depth` | durable zarr + boundary GeoJSON annotations | tissue/depth columns and sidecars, when enabled |
+| 11b | `REGISTER_CCF` × platform | `merxen register-ccf` | durable zarr with subclass labels + prepared CCF reference | region borders, automatic cortical lines, CCF columns in tables and transcripts, when enabled (mouse) |
+| 12 | `COMPUTE_CORTICAL_DEPTH` × platform | `merxen compute-cortical-depth` | durable zarr + boundary GeoJSON annotations, or the lines of `REGISTER_CCF` | tissue/depth columns and sidecars, when enabled |
 | 13a | `DISTANCE_FROM_OBJECT_ANNOTATE` × platform | `merxen distance-from-object` | durable zarr + registered object GeoJSON | table metadata, per-cell sidecars, and pair-level near/far pseudobulks, when enabled |
 | 13b | `DISTANCE_FROM_OBJECT_COHORT` × platform | `merxen distance-from-object-cohort` | all pair-level platform pseudobulks | paired PyDESeq2 results for each segmentation branch |
 | 14 | `MAPMYCELLS` × 1 | `merxen mapmycells` | clustered `.h5ad` files from `clustering_squidpy_out/` | `mapmycells_out/` (query `.h5ad`, CSV/JSON assignments, annotated `.h5ad`) |

@@ -110,6 +110,34 @@ def test_piece_aware_boundary_parsing_from_combined_geojson(tmp_path: Path) -> N
     assert annotations.edge is not None
 
 
+@pytest.mark.parametrize(
+    ("names", "excluded"),
+    [
+        (("hemisphere_1", "hemisphere_2"), ("hemisphere_1", "hemisphere_2")),
+        # Hand-drawn files: a separate file has always meant piece_1.
+        (("piece_1", "piece_2"), ("piece_1",)),
+    ],
+)
+def test_separate_exclusion_file_reaches_the_pieces_of_a_combined_file(
+    tmp_path: Path, names: tuple[str, ...], excluded: tuple[str, ...]
+) -> None:
+    lines = tmp_path / "lines.geojson"
+    features = [
+        _line_feature([(0, y), (100, y)], role="pial_boundary", tissue_piece_id=name)
+        for y, name in enumerate(names)
+    ]
+    lines.write_text(json.dumps({"type": "FeatureCollection", "features": features}))
+    tear = tmp_path / "tear.geojson"
+    hole = _polygon_feature([(40, 20), (50, 20), (50, 30), (40, 30)], role="tear")
+    tear.write_text(json.dumps({"type": "FeatureCollection", "features": [hole]}))
+
+    annotations = load_boundary_annotations(annotation_path=lines, exclusion_path=tear)
+
+    assert [piece.tissue_piece_id for piece in annotations.pieces] == list(names)
+    found = [p.tissue_piece_id for p in annotations.pieces if p.exclusions]
+    assert found == list(excluded)
+
+
 def test_closed_box_edge_depth_piece_rasterizes() -> None:
     """A closed single edge plus pial/WM lines should polygonize the depth piece."""
     edge = LineString([(0, 0), (120, 0), (120, 80), (0, 80), (0, 0)])

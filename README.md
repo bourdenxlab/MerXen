@@ -84,6 +84,7 @@ Each stage is one Nextflow module and one `merxen` subcommand, sharing a Pydanti
 | [Enrichment](docs/stages/enrichment.md) | Shape layers and per-shape gene tables | always |
 | [Image registration](docs/stages/register-images.md) | Registers post-Xenium images (e.g. IF) onto the Xenium mask grid with Xenium Explorer matrices, DAPI affine refinement, and optional guarded TV-L1 non-rigid refinement | off (per-row `xenium_registered_images_csv`) |
 | [Mask image quantification](docs/stages/mask-image-quantification.md) | Quantifies every SpatialData image channel over the final Cellpose masks | always |
+| [Allen CCF registration](docs/stages/ccf-registration.md) | Matches mouse sections to the Allen CCFv3: regions and 3D coordinates for cells and transcripts, region borders, automatic pia and white-matter lines | off (`--ccf_registration_enabled`) |
 | [Cortical depth](docs/stages/cortical-depth.md) | Laplace / equal-area cortical-depth coordinates from boundary annotations | off (`--cortical_depth_enabled`) |
 | [QC](docs/stages/qc.md) | Per-dataset geometry and transcript-assignment metrics | always |
 | [MECR](docs/stages/mecr.md) | Reference-based mutually exclusive co-expression rate against the species-matched whole-brain atlas | human: on; mouse: opt-in |

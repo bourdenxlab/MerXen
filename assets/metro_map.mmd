@@ -148,10 +148,12 @@ graph LR
         visualize[Visualize]
         spatial_gene_analysis[Spatial genes]
         clustering_squidpy[Clustering]
+        register_ccf[Atlas match]
 
         compare -->|paired| compare_out
         visualize -->|paired,atera| spatial_gene_analysis
         spatial_gene_analysis -->|paired,atera,optional| clustering_squidpy
+        clustering_squidpy -->|optional| register_ccf
     end
 
     subgraph annotation [Annotation and DE]
@@ -193,7 +195,7 @@ graph LR
     qc -->|atera| visualize
     align_qc -->|paired| compare
     align_qc -->|paired| visualize
-    clustering_squidpy -->|optional| compute_cortical_depth
+    register_ccf -->|optional| compute_cortical_depth
     clustering_squidpy -->|optional| mapmycells
     clustering_squidpy -->|optional| mender
     clustering_squidpy -->|optional| annotate_panel

@@ -35,6 +35,10 @@ ROLE_ALIASES: dict[str, set[str]] = {
     "side": {"side", "edge", "tissue_edge", "side_boundary", "artificial"},
     "exclusion": {"exclude", "exclusion", "mask", "tear", "fold", "vessel"},
     "ribbon": {"ribbon", "cortical_ribbon", "cortex", "cortical_mask"},
+    # Written by the CCF registration stage, never drawn by hand.
+    "atlas_brain": {"atlas_brain"},
+    "atlas_fiber_tracts": {"atlas_fiber_tracts"},
+    "flagged_tissue": {"flagged_tissue"},
 }
 
 
@@ -78,11 +82,21 @@ class BoundaryPieceAnnotations:
 
 @dataclass(frozen=True)
 class BoundaryAnnotationSet:
-    """Piece-aware cortical-depth annotations plus the global tissue edge."""
+    """Piece-aware cortical-depth annotations plus the global tissue edge.
+
+    ``atlas_brain`` and ``atlas_fiber_tracts`` come from an atlas registration.
+    They label the cells outside the cortex and take no part in the depth.
+    ``flagged_tissue`` comes from there too: folds, damage and foreign tissue.
+    Its cells get no depth. Unlike an exclusion it is not cut out of the ribbon,
+    whose lines are bridged there, so the depth around it stays undistorted.
+    """
 
     pieces: tuple[BoundaryPieceAnnotations, ...]
     edge: LineString | None = None
     side_boundaries: tuple[LineString, ...] = ()
+    atlas_brain: Polygon | MultiPolygon | None = None
+    atlas_fiber_tracts: Polygon | MultiPolygon | None = None
+    flagged_tissue: Polygon | MultiPolygon | None = None
 
     @property
     def pial(self: Self) -> LineString:
@@ -185,9 +199,17 @@ def load_boundary_annotations(
         global_exclusions.extend(_polygons_from_features(combined, "exclusion"))
     else:
         if exclusion_path is not None:
-            exclusions_by_piece.setdefault("piece_1", []).extend(
-                read_polygon_annotations(exclusion_path, role="exclusion")
+            # A separate file names no piece. It belongs to piece_1, the piece
+            # of all separate files, or to every piece of a combined file that
+            # uses other names, such as the hemispheres of the atlas lines.
+            pieces_excluded = (
+                ["piece_1"]
+                if not pial_by_piece or "piece_1" in pial_by_piece
+                else sorted(pial_by_piece)
             )
+            separate = read_polygon_annotations(exclusion_path, role="exclusion")
+            for piece_id in pieces_excluded:
+                exclusions_by_piece.setdefault(piece_id, []).extend(separate)
         _extend_polygon_groups(
             exclusions_by_piece,
             _polygons_by_piece_from_features(combined, "exclusion"),
@@ -250,6 +272,13 @@ def load_boundary_annotations(
         pieces=tuple(pieces),
         edge=side_lines[0] if len(side_lines) == 1 else None,
         side_boundaries=tuple(side_lines),
+        atlas_brain=_union_polygons(_polygons_from_features(combined, "atlas_brain")),
+        atlas_fiber_tracts=_union_polygons(
+            _polygons_from_features(combined, "atlas_fiber_tracts")
+        ),
+        flagged_tissue=_union_polygons(
+            _polygons_from_features(combined, "flagged_tissue")
+        ),
     )
 
 

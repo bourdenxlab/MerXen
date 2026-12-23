@@ -8,7 +8,8 @@ The stage solves a 2D Laplace equation inside a cortical ribbon, traces
 gradient streamlines from pia to white matter, and annotates each selected
 cell table with both raw Laplace depth and a 2D equal-area approximation to
 equivolumetric depth. It is opt-in because it requires per-sample boundary
-annotations.
+annotations; for mouse sections, [Allen CCF registration](ccf-registration.md#automatic-cortical-depth)
+can draw them.
 
 ## Inputs
 
@@ -38,7 +39,8 @@ For combined GeoJSON files, feature properties such as `role`, `type`, `name`,
 `label`, `boundary`, or `classification.name` are matched against aliases like
 `pial_boundary`, `grey_white_boundary`, `side_boundary`, `exclusion`, and
 `cortical_ribbon`. Use `tissue_piece_id` to group pia, optional WM, exclusions,
-and ribbon polygons for independent tissue pieces.
+and ribbon polygons for independent tissue pieces. A separate exclusion file
+applies to `piece_1`, or to every piece when the combined file has no `piece_1`.
 
 ## Running
 
@@ -154,8 +156,8 @@ Added to every selected AnnData table:
 
 | Column | Meaning |
 |--------|---------|
-| `inside_cortical_ribbon` | Cell centroid falls inside the rasterized cortical ribbon. |
-| `cortical_depth_annotation` | Whole-sample tissue category: `grey_matter`, `white_matter`, `excluded`, or `outside_brain`. |
+| `inside_cortical_ribbon` | Cell centroid falls inside the rasterized cortical ribbon; `false` for `flagged_tissue` cells. |
+| `cortical_depth_annotation` | Whole-sample tissue category: `grey_matter`, `white_matter`, `excluded`, or `outside_brain`. Atlas annotations also give `other_brain`: brain outside the isocortex and the fibre tracts, which hand-drawn annotations count as `white_matter`. |
 | `laplace_depth` | Bilinear interpolation of the Laplace scalar field, pia=0 and WM=1. |
 | `equivolumetric_depth` | 2D equal-area depth within the nearest streamline column. Preferred for layer-relevant comparisons. |
 | `distance_to_pia_um` | Distance along nearest streamline from pia to the nearest streamline sample. |
@@ -163,7 +165,7 @@ Added to every selected AnnData table:
 | `streamline_thickness_um` | Total nearest-streamline length. |
 | `tangential_position_um` | Pial arc-length coordinate of the nearest streamline seed. |
 | `nearest_streamline_id` / `column_id` | Nearest streamline/column identifier. |
-| `cortical_depth_qc_flag` | `assigned`, `outside_ribbon`, `near_side_boundary`, `no_laplace_depth`, or `no_streamline`. |
+| `cortical_depth_qc_flag` | `assigned`, `outside_ribbon`, `near_side_boundary`, `no_laplace_depth`, `no_streamline`, or `flagged_tissue`: a fold, damage or loose tissue found by the [atlas registration](ccf-registration.md#flagged-tissue), without depth. |
 
 ## Outputs
 
@@ -182,12 +184,13 @@ Published under
 | `compute_cortical_depth_out/*_laplace_equivolumetric_difference.png` | Raster difference plot of `laplace_depth - equivolumetric_depth`. PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_cells_laplace_depth.png` | Cells colored by Laplace depth. PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_cells_equivolumetric_depth.png` | Cells colored by equal-area depth. PDF copy is also written. |
-| `compute_cortical_depth_out/<segmentation>/*_cells_tissue_annotation.png` | All cells colored as `grey_matter`, `white_matter`, `excluded`, or `outside_brain`. PDF copy is also written. |
+| `compute_cortical_depth_out/<segmentation>/*_cells_tissue_annotation.png` | All cells colored as `grey_matter`, `white_matter`, `other_brain` (atlas annotations only), `excluded`, or `outside_brain`. PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_laplace_depth_violin_by_broad_class.png` | Violin of `laplace_depth` per broad cell-type cluster (`broad_class`). PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_equivolumetric_depth_violin_by_broad_class.png` | Violin of `equivolumetric_depth` per broad cell-type cluster. PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_laplace_depth_violin_by_subcluster.png` | Subplot grid, one broad class each, with `laplace_depth` violins per subclustered annotation (`subcluster_label`). PDF copy is also written. |
 | `compute_cortical_depth_out/<segmentation>/*_equivolumetric_depth_violin_by_subcluster.png` | Subplot grid, one broad class each, with `equivolumetric_depth` violins per subclustered annotation. PDF copy is also written. |
 | `compute_cortical_depth_out/cortical_depth_qc_summary.json` | Cell counts, streamline thickness stats, failed/flagged streamlines, warnings, and the coordinate provenance: top-level `boundary_frame`, and per table `shape_key`, `coordinate_source`, `boundary_frame`, `cell_coordinate_frame` and `frame_resolution` (`native_element`, `aligned_element`, `fixed_reference_native_element` or `table_spatial_only`), plus the frame check `edge_to_nearest_cell_median_um`, `ribbon_bin_occupancy`, `ribbon_bin_occupancy_by_piece` and `frame_mismatch_suspected`. |
+| `compute_cortical_depth_out/cortical_depth_skipped.json` | Written instead of all other files when the [atlas registration](ccf-registration.md#automatic-cortical-depth) gave no lines: the reason, and the tables that lost the depth columns of an earlier run. |
 
 The per-cluster violin plots require broad-class and subcluster annotations from
 the [Squidpy clustering](clustering-squidpy.md) stage. This stage is therefore

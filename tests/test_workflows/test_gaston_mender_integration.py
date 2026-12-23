@@ -83,6 +83,7 @@ workflow {
         tuple('MAPPED', 'original_seg', 'done'))
     distance_from_object_annotation_results_ch = Channel.empty()
     compute_cortical_depth_results_ch = Channel.empty()
+    register_ccf_results_ch = Channel.empty()
     clustering_downstream_results_ch = Channel.fromList(
         ['READY', 'MAPPED'].collectMany { pair ->
             ['reseg', 'original_seg', 'proseg_hybrid'].collect { seg ->

@@ -21,6 +21,7 @@ merxen/
 │   └── builders/        # per-platform SpatialData builders
 ├── segmentation/        # Cellpose tiling, ProSeg subprocess, mask utilities
 ├── enrichment/          # shape layers + per-shape gene tables
+├── ccf_registration/    # Allen CCFv3 registration of mouse sections
 ├── cortical_depth/      # Laplace/equal-area cortical-depth coordinates
 ├── distance_from_object/ # polygon-edge distance + paired pseudobulk DE
 ├── qc/                  # per-dataset and cross-platform metrics
@@ -32,7 +33,7 @@ merxen/
 The subpackage structure mirrors the Nextflow stage graph:
 `build → segment-nuclei → segment → enrich → register-images → mask-image-quantification → qc → align →
 materialize-alignment → alignment-qc → compare → visualize → spatial-gene-analysis →
-clustering-squidpy → compute-cortical-depth → distance-from-object →
+clustering-squidpy → register-ccf → compute-cortical-depth → distance-from-object →
 mapmycells → gaston`. Cortical depth is skipped unless `--cortical_depth_enabled true`
 is set. Alignment is skipped unless
 `--enable_alignment true` is set, object distance is skipped unless
@@ -346,6 +347,17 @@ Standalone manual landmark registration of an image pair
 - `run_mask_image_quantification(config, *, force_rerun)` — stage entry point
   that writes the SpatialData table and sidecar outputs. An existing table is
   reused only when it covers exactly the zarr's current source images.
+
+## `merxen.ccf_registration`
+
+- `stage.run_ccf_registration(config)` — full stage entry point.
+- `stage.register_section(...)` — plane, warp and quality of one section, without files.
+- `bundle.load_fit(directory)` — read a saved mapping.
+- `fit.section_to_ccf(fit, xy_um)` — section microns to CCF millimetres.
+- `fit.ccf_to_section(fit, ccf_mm)` — CCF millimetres to section microns, and the
+  distance from the section plane in microns.
+
+See [Allen CCF registration](stages/ccf-registration.md).
 
 ## `merxen.cortical_depth`
 

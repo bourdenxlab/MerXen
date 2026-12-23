@@ -12,9 +12,11 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 from scipy import sparse
 from shapely.geometry import Point, Polygon
 
+from merxen.cli import main
 from merxen.config import DistanceFromObjectCohortConfig, DistanceFromObjectConfig
 from merxen.cortical_depth.assign_cells import CellCoordinateTable
 from merxen.cortical_depth.frames import BoundaryFrameMismatchError
@@ -373,6 +375,48 @@ def test_distance_pipeline_writes_sidecars_and_preserves_obs(
         "D",
     ]
     assert "distance_to_object_edge_um" in written_tables[0].obs
+
+
+def test_distance_records_a_skipped_depth_and_ignores_old_labels(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The stub table holds grey-matter labels of an earlier registration."""
+    latest_path, object_path, written_tables = _stub_distance_store(
+        monkeypatch, tmp_path
+    )
+    config = _stub_distance_config(tmp_path, latest_path, object_path)
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        json.dumps(
+            {**config.model_dump(mode="json"), "cortical_depth_skipped": True},
+        )
+    )
+
+    result = CliRunner().invoke(
+        main, ["distance-from-object", "--config", str(config_path)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert written_tables == []
+    assert not list(config.output_dir.rglob("pseudobulk_counts.h5ad"))
+    summary = json.loads(
+        (config.output_dir / "distance_from_object_summary.json").read_text()
+    )
+    assert summary["status"] == "skipped"
+    assert summary["reason"] == "cortical_depth_skipped"
+    assert summary["pair_id"] == "block_1"
+
+    cohort = run_distance_from_object_cohort(
+        DistanceFromObjectCohortConfig(
+            platform="XENIUM",
+            annotation_output_dirs=[config.output_dir],
+            output_dir=tmp_path / "cohort",
+            segmentations=["reseg"],
+        )
+    )
+    segmentations = json.loads(cohort["summary"].read_text())["segmentations"]
+    assert segmentations["reseg"]["reason"] == "no_pair_pseudobulk_files"
 
 
 def test_distance_write_back_serializes_with_another_store_writer(

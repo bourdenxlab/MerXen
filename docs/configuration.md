@@ -126,7 +126,7 @@ cases, unless the variable is set to `none` or `/dev/null` on purpose:
 | `mecr_enabled` | species-dependent | Insert species-matched whole-brain mutually exclusive co-expression rate analysis after QC. Defaults to `true` for human and `false` for mouse; mouse may opt in to the complete WMB reference. |
 | `spatial_gene_analysis_enabled` | `true` | Insert spatial gene analysis between visualization and clustering. A non-empty samplesheet value overrides this per row; disabled rows proceed directly from visualization to clustering. |
 | `spatial_gene_analysis_transcript_analysis_enabled` | `true` | Run the transcript-pattern component inside spatial gene analysis. XENIUM and MERSCOPE rows need tissue GeoJSON files for it; ATERA rows (label-raster engine) derive the tissue from the transcript density when they have none. A non-empty samplesheet value overrides this per row; `false` retains cell-level autocorrelation only. |
-| `cortical_depth_enabled` | `false` | Insert the cortical-depth stage after clustering. Requires per-sample pial/tissue-edge annotations, with optional gray/white boundaries for depth pieces. A non-empty samplesheet `cortical_depth_enabled` value overrides this per row. |
+| `cortical_depth_enabled` | `false` | Insert the cortical-depth stage after clustering. Requires per-sample pial/tissue-edge annotations, or `ccf_registration_enabled` on mouse rows ([automatic lines](stages/ccf-registration.md#automatic-cortical-depth)), with optional gray/white boundaries for depth pieces. A non-empty samplesheet `cortical_depth_enabled` value overrides this per row. |
 | `distance_from_object_enabled` | `false` | Insert registered polygon-edge distance analysis after cortical depth/clustering. A non-empty samplesheet value overrides this per row. |
 | `distance_from_object_segmentations` | `proseg, original, cellpose` | Cell-table branches for object distance. Legacy `reseg`, `original_seg`, and `proseg_mask` values remain accepted aliases. A samplesheet value may override this per row. |
 | `mender_enabled` | `false` | Enable independent per-platform/per-segmentation MENDER spatial-domain analysis. A non-empty samplesheet value may override this per row. |
@@ -156,7 +156,7 @@ Stage names accepted by `start_stage`, `stop_stage`, and `only_stage` are:
 `build_spatialdata`, `segment_nuclei`, `segment`, `enrich`, `register_images`,
 `mask_image_quantification`, `qc`, `mecr`, `align`, `align_qc`, `compare`,
 `visualize`, `spatial_gene_analysis`, `clustering_squidpy`, `pciseq`,
-`compute_cortical_depth`, `distance_from_object`, `mender`, `mapmycells`, and `gaston`.
+`register_ccf`, `compute_cortical_depth`, `distance_from_object`, `mender`, `mapmycells`, and `gaston`.
 `register_images` is available only for rows that set
 `xenium_registered_images_csv` and process Xenium.
 `mask_image_quantification` is
@@ -288,6 +288,21 @@ workflows (`manual_registration_prepare.nf`, `manual_registration_register.nf`);
 | `viewer_cache_min_size` | `1024` | Minimum image dimension at which another pyramid level is generated. |
 | `viewer_cache_build_image_pyramid` | `true` | Also pre-build the viewer image pyramid. |
 | `viewer_cache_max_forks` | Dwight: `9` | Maximum concurrent viewer-cache processes. The workstation profile pairs this with a 60 GB process reservation, capping the stage at 540 GB and 72 CPUs. |
+
+### Allen CCF registration
+
+See [Allen CCF registration](stages/ccf-registration.md).
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `ccf_registration_enabled` | `false` | Run `REGISTER_CCF` after clustering, on mouse rows. Samplesheet override: `ccf_registration_enabled`. |
+| `ccf_reference_dir` | `null` | Folder written by `merxen prepare-ccf-reference`. Required when the stage runs. |
+| `ccf_orientation` | `auto` | `auto`, `coronal` or `sagittal`. Samplesheet override: `[<platform>_]ccf_orientation`. |
+| `ccf_nuclear_channel` | `DAPI` | Image channel compared with the Nissl volume. |
+| `ccf_image_weight` | `0.3` | Weight of that comparison; `0` leaves the image out of the fit. It still finds folds and debris (`ccf_flag_artifacts`). |
+| `ccf_annotate_transcripts` | `true` | Add CCF coordinates and region to every transcript. `false` also removes those of an earlier run. |
+| `ccf_flag_artifacts` | `true` | Find folds, damage, debris and loose tissue, and give their cells a reason instead of a region and cortical depth ([flagged tissue](stages/ccf-registration.md#flagged-tissue)). |
+| `ccf_device` | `cuda` | Torch device. `cpu` works, is slower, and does not wait for the GPU lock. |
 
 ### Cortical depth
 
@@ -503,7 +518,9 @@ the samplesheet: `merscope_cortical_depth_annotation_geojson` and
 `merscope_image.tissue_annotation_path` and
 `xenium_image.tissue_annotation_path`. The annotation's pial pieces and single
 shared tissue edge define the anatomical mask; exclusions are subtracted, all
-other roles are ignored, and no mask morphology is performed.
+other roles are ignored, and no mask morphology is performed. A file made from
+the [atlas lines](stages/ccf-registration.md#automatic-cortical-depth) brings a
+brain outline, which is used instead unless a closed tissue edge was drawn.
 
 | Param | Default | Description |
 |-------|---------|-------------|
@@ -1212,6 +1229,9 @@ models is the ground truth for how stages are configured.
 | `ManualRegistrationPrepareConfig` | `manual-registration-prepare` | [manual_registration/config.py](../src/merxen/manual_registration/config.py) |
 | `ManualRegistrationRunConfig` | `manual-registration-register` | [manual_registration/config.py](../src/merxen/manual_registration/config.py) |
 | `ManualRegistrationCompareConfig` | `manual-registration-compare` | [manual_registration/config.py](../src/merxen/manual_registration/config.py) |
+| `CcfRegistrationConfig` | `register-ccf` | [ccf_registration/config.py](../src/merxen/ccf_registration/config.py) |
+| `CorticalDepthStageConfig` | `compute-cortical-depth` | [cortical_depth/config.py](../src/merxen/cortical_depth/config.py) |
+| `DistanceFromObjectStageConfig` | `distance-from-object` | [distance_from_object/config.py](../src/merxen/distance_from_object/config.py) |
 | `ViewerCacheConfig` | `build-viewer-caches` (also image-only: `image_only`, `image_keys`) | [config.py](../src/merxen/config.py) |
 
 Nested sub-models:
