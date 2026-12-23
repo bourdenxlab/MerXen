@@ -141,6 +141,7 @@ def export_channel(
     image_name: str | None = None,
     workers: int = 8,
     tmp_dir: Path | None = None,
+    overwrite: bool = True,
 ) -> OmeTiffWriteResult | None:
     """Write one channel of a store image as a pyramidal OME-TIFF.
 
@@ -154,11 +155,14 @@ def export_channel(
         image_name: OME image name (default ``<image_key>_<channel>``).
         workers: Compression threads.
         tmp_dir: Temporary directory of the writer.
+        overwrite: Replace an existing ``out`` that is not this export.
 
     Returns:
         The write result, or ``None`` when ``out`` is already an up-to-date export.
 
     Raises:
+        FileExistsError: If ``out`` exists, is not an up-to-date export and
+            ``overwrite`` is false.
         ValueError: If the channel is missing or the pixel size cannot be resolved
             (no file is written then). A ``global`` transformation that is not a
             pure scale is an error only when ``pixel_size_um`` is ``None``.
@@ -188,6 +192,11 @@ def export_channel(
         ):
             logger.info("%s is up to date", out)
             return None
+    if out.exists() and not overwrite:
+        raise FileExistsError(
+            f"{out} exists but is not an up-to-date export of {image_key}/"
+            f"{store_channel}; landmarks may depend on it, so it is not replaced"
+        )
     logger.info(
         "exporting %s/%s (%d x %d px, %.6g um/px; store scale %s) to %s",
         image_key,

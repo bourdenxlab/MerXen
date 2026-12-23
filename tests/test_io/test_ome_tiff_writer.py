@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 import tifffile
 
+import merxen
 from merxen.io import ome_tiff_writer
 from merxen.io.ome_tiff import open_ome_tiff_level, read_ome_tiff_info
 from merxen.io.ome_tiff_writer import (
@@ -24,6 +25,7 @@ from merxen.io.ome_tiff_writer import (
     pyramid_level_shapes,
     write_pyramidal_ome_tiff,
 )
+from merxen.manual_registration.schema import file_fingerprint
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -137,9 +139,24 @@ def test_round_trip_uint16(tmp_path: Path) -> None:
         assert page.compression == 8
         xml = tif.ome_metadata
     assert 'Name="fixture_moving"' in xml
-    assert 'Creator="merxen ' in xml
+    # Fingerprints of stored files depend on this exact label.
+    assert 'Creator="merxen 0.1.0"' in xml
     assert not list(tmp_path.glob("*.partial-*"))
     assert not list(tmp_path.glob(".ome-tiff-levels-*"))
+
+
+def test_the_file_does_not_depend_on_the_merxen_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    array = make_array((1, 120, 90))
+    fingerprints = set()
+    for version in ("0.1.0", "1.1.1", "12.10.3"):
+        monkeypatch.setattr(merxen, "__version__", version)
+        out = tmp_path / f"{version}.ome.tif"
+        small_write(out, array)
+        fingerprints.add(file_fingerprint(out))
+
+    assert len(fingerprints) == 1
 
 
 def test_odd_shape_single_channel(tmp_path: Path) -> None:

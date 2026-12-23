@@ -34,6 +34,7 @@ users would notice). A release turns [Unreleased] into the release's section.
 
 ### Fixed
 
+- **Manual registration survives a MerXen update.** The OME-TIFF files that MerXen writes carried the release number, so the same image exported or converted again after an update no longer matched the fingerprint stored with its landmarks, and the run was refused. The files now carry a fixed label and are the same in every release. Landmarks placed on files from MerXen 0.1.0 stay valid. If you delete a file that releases 1.0.0 to 1.1.1 wrote and export it again, its fingerprint changes one last time.
 - **The launch log no longer lists a mapmycells stage that does not run.** In `map_first` annotation (every mouse row, and human rows that select it) the standalone `mapmycells` stage is skipped unless `--annotation_mode_mapmycells_stage legacy`; the `selected stages` line and the preflight message now leave it out, and a row that starts or stops at `mapmycells` gets a warning saying where its MapMyCells calls are (`annotation_map/` and the `mmc_*` label-table columns).
 
 ### Upgrading

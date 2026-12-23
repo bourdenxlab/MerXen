@@ -11,7 +11,8 @@ layout :mod:`merxen.io.ome_tiff` reads.
 
 The module imports only the standard library, numpy and tifffile (it also runs
 in the slim CZI reader runtime) and writes byte-identical files for identical
-inputs: the OME UUID is derived from the settings, not from the host.
+inputs: the OME UUID is derived from the settings, not from the host, and the
+``Creator`` is a fixed label (:data:`CREATOR`), not the running MerXen version.
 """
 
 from __future__ import annotations
@@ -33,8 +34,6 @@ from typing import Any
 import numpy as np
 import tifffile
 
-import merxen
-
 logger = logging.getLogger(__name__)
 
 SUPPORTED_DTYPES: frozenset[str] = frozenset(
@@ -52,6 +51,13 @@ SUPPORTED_DTYPES: frozenset[str] = frozenset(
 CHANNEL_METADATA_KEYS: frozenset[str] = frozenset(
     {"Fluor", "ExcitationWavelength", "EmissionWavelength"}
 )
+
+# Label of the file layout, not of the MerXen release that runs. The manual
+# registration identifies an image by its bytes, so a release number in the file
+# would make the same export look like another image after every version bump.
+# The value is what the first files carry: a new export of the same image then
+# still matches the fingerprints stored with existing landmarks. Do not change it.
+CREATOR = "merxen 0.1.0"
 
 _COMPRESSIONS = ("zlib", "zstd", "none")
 _SLACK_BYTES = 64 * 1024 * 1024
@@ -303,7 +309,7 @@ def _ome_metadata(
         "axes": "CYX",
         "Name": image_name,
         "UUID": f"urn:uuid:{digest}",
-        "Creator": f"merxen {merxen.__version__}",
+        "Creator": CREATOR,
         "Channel": channel,
         "PhysicalSizeX": pixel_size_um,
         "PhysicalSizeXUnit": "µm",

@@ -22,7 +22,7 @@ whose notes are its section of [CHANGELOG.md](../CHANGELOG.md).
 | `<outdir>/nextflow/merxen_versions.jsonl` | One JSON line per launch into that results folder: release, `git_describe`, Nextflow version, run name, session, `resume`, profile and start time. A folder resumed across releases lists every one of them. `-preview` writes nothing. |
 | `<outdir>/nextflow/report.html` | Nextflow's execution report, which names the manifest version. |
 | `merxen --version` | The release of the installed Python package. |
-| `merxen_version` inside outputs | Annotation provenance and `report_run.json`, the manual-registration manifests and the OME-TIFF `Creator` tag stamp the package release. |
+| `merxen_version` inside outputs | Annotation provenance and `report_run.json`, and the manual-registration manifests stamp the package release. The `Creator` tag of the OME-TIFF files that MerXen writes does not: it always reads `merxen 0.1.0`, so that the same image gives the same file in every release. |
 
 Every entry script records the version: `main.nf` and the standalone
 workflows (`manual_registration_prepare.nf`, `manual_registration_register.nf`,
